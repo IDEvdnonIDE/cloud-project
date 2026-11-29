@@ -1,0 +1,18 @@
+# Public entry point for the website. GKE gives this LoadBalancer Service its own
+# external IP. Open http://<EXTERNAL-IP>/ in a browser. Requests to /api/ are
+# forwarded by nginx inside the frontend pods to the "api" Service.
+apiVersion: v1
+kind: Service
+metadata:
+  name: frontend
+  labels:
+    app: spoonful-frontend
+spec:
+  type: LoadBalancer
+  selector:
+    app: spoonful-frontend
+  ports:
+    - name: http
+      port: 80
+      targetPort: http
+      protocol: TCP

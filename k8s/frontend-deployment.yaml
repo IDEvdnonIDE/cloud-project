@@ -1,0 +1,54 @@
+# Spoonful frontend Deployment: nginx serving the built React app (root Dockerfile).
+# The Firebase web config was baked into the image at build time, so no secrets are needed here.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: frontend
+  labels:
+    app: spoonful-frontend
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: spoonful-frontend
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
+  template:
+    metadata:
+      labels:
+        app: spoonful-frontend
+    spec:
+      containers:
+        - name: frontend
+          # PROJECT_ID is replaced at apply time (see deploy/README.md).
+          image: europe-west2-docker.pkg.dev/PROJECT_ID/spoonful/frontend:v1
+          imagePullPolicy: Always
+          ports:
+            - name: http
+              containerPort: 80
+          env:
+            # nginx proxies /api/ here: the "api" Service on port 80. nginx's resolver
+            # doesn't use resolv.conf search domains, so the full DNS name is needed.
+            - name: API_UPSTREAM
+              value: http://api.default.svc.cluster.local
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              cpu: 200m
+              memory: 128Mi
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            initialDelaySeconds: 5
+            periodSeconds: 10

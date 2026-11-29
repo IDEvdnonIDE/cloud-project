@@ -1,0 +1,42 @@
+# HorizontalPodAutoscaler for the API.
+#
+# Every ~15 s the HPA reads pod CPU usage from the metrics server and computes
+#   desiredReplicas = ceil(currentReplicas * currentCPU% / targetCPU%)
+# where CPU% is relative to the pod's CPU *request* (100m in api-deployment.yaml).
+# So once pods average above 50m CPU it adds pods (up to 6), and when load drops
+# it removes them (down to 2). GKE Autopilot then adds or removes nodes as needed.
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: api
+  labels:
+    app: spoonful-api
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: api
+  minReplicas: 2
+  maxReplicas: 6
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: 50
+  behavior:
+    # Scale up quickly when load arrives...
+    scaleUp:
+      stabilizationWindowSeconds: 0
+      policies:
+        - type: Pods
+          value: 2
+          periodSeconds: 15
+    # ...and scale down after 60 s of low load (default is 300 s; shorter so the demo video can show it).
+    scaleDown:
+      stabilizationWindowSeconds: 60
+      policies:
+        - type: Pods
+          value: 1
+          periodSeconds: 15

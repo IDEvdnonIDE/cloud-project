@@ -28,3 +28,8 @@ design.md
 *.njsproj
 *.sln
 *.sw?
+# Kubernetes secrets and TLS material (only k8s/secret.example.yaml is committed)
+k8s/secret.yaml
+*.key
+*.crt
+*.pem
