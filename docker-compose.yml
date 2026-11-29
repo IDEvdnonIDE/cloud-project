@@ -1,0 +1,53 @@
+# Local stack for testing load balancing before deploying to GKE.
+#
+#   docker compose up --build --scale api=3
+#   open http://localhost                      # the React app
+#   curl -s http://localhost/api/v1/whoami     # repeat: hostname changes per replica
+#
+# Secrets come from .env in the repo root (gitignored), which needs:
+#   RECIPEAPI_KEY=...
+#   VITE_FIREBASE_API_KEY=...   (and the other six VITE_FIREBASE_* values)
+
+services:
+  # Entry point: the only service published on the host. Round-robins /api/ across api replicas.
+  lb:
+    image: nginx:1.27-alpine
+    ports:
+      - "80:80"
+    volumes:
+      - ./nginx/lb.conf:/etc/nginx/conf.d/default.conf:ro
+    depends_on:
+      - frontend
+      - api
+    restart: unless-stopped
+
+  # React app built into static files and served by nginx (root Dockerfile).
+  frontend:
+    build:
+      context: .
+      # Build args come from .env via variable substitution; they're baked into the JS bundle.
+      args:
+        VITE_FIREBASE_API_KEY: ${VITE_FIREBASE_API_KEY:-}
+        VITE_FIREBASE_AUTH_DOMAIN: ${VITE_FIREBASE_AUTH_DOMAIN:-}
+        VITE_FIREBASE_PROJECT_ID: ${VITE_FIREBASE_PROJECT_ID:-}
+        VITE_FIREBASE_STORAGE_BUCKET: ${VITE_FIREBASE_STORAGE_BUCKET:-}
+        VITE_FIREBASE_MESSAGING_SENDER_ID: ${VITE_FIREBASE_MESSAGING_SENDER_ID:-}
+        VITE_FIREBASE_APP_ID: ${VITE_FIREBASE_APP_ID:-}
+        VITE_FIREBASE_MEASUREMENT_ID: ${VITE_FIREBASE_MEASUREMENT_ID:-}
+    image: spoonful-frontend:local
+    environment:
+      API_UPSTREAM: http://api:3000
+    restart: unless-stopped
+
+  # Express API (server/Dockerfile). No published port and no container_name,
+  # so it can be scaled: docker compose up --scale api=3
+  api:
+    build: ./server
+    image: spoonful-api:local
+    environment:
+      PORT: "3000"
+      # Turns on GET /api/v1/stress (CPU burn) for the scaling demo.
+      ENABLE_STRESS_ENDPOINT: "true"
+      # Read from .env at runtime, never baked into the image.
+      RECIPEAPI_KEY: ${RECIPEAPI_KEY:-}
+    restart: unless-stopped
