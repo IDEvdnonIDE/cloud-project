@@ -12,6 +12,7 @@ dist
 dist-ssr
 design.md
 *.local
+.env
 
 # Environment
 *.env
