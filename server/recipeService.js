@@ -25,7 +25,7 @@ export async function getExRecipes(filters) {
             {
                 method: 'GET',
                 headers: {
-                    'Authorization': `Bearer ${import.meta.env.RECIPEAPI_KEY}`,
+                    'Authorization': `Bearer ${process.env.RECIPEAPI_KEY}`,
                 }
             }
         );
