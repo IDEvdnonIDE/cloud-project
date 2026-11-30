@@ -8,9 +8,9 @@ export async function getExternalRecipes(filters) {
     // if (filters.maxTime) filteredQuery[idx++] = `maxTime=${filters.maxTime}`; // Cannot do filter since 3rd API is together
     if (filters.ingredients.length) params.set("ingredients", filters.ingredients.join(","));
     if (filters.difficulty) params.set("difficulty", filters.difficulty.toLowerCase());
-    if (filters.cuisine) params.set("difficulty", filters.cuisine.toLowerCase());
+    if (filters.cuisine) params.set("cuisine", filters.cuisine.toLowerCase());
     if (filters.mealType) params.set("meal_type", filters.mealType.toLowerCase());
-    // multiple diary tags not supported, so after fetching
+    // todo multiple diary tags not supported
     if (filters.diets.length) params.set("dietary_tags", filters.diets[0].toLowerCase());
 
     console.log("Filters for backend =" + params.toString());
@@ -19,8 +19,14 @@ export async function getExternalRecipes(filters) {
     try {
         const response = await fetch(`/api/v1/recipes?${params.toString()}`);
 
+        if (!response.ok) {
+            throw new Error(`External API error: ${response.statusText}`);
+        }
+
         return await response.json();
-    } catch (error) {}
+    } catch (error) {
+        console.log(error);
 
-
+        return { data: [] }
+    }
 }

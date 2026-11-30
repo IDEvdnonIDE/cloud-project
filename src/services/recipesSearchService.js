@@ -24,7 +24,7 @@ const formatTag = (tag) =>
         .map(capitalize)
         .join(" ");
 
-export function normalizeExternalRecipe(recipe) {
+export function normaliseExternalRecipe(recipe) {
     const prepTime = recipe.prep_time ?? 0;
     const cookTime = recipe.cook_time ?? 0;
 
@@ -95,8 +95,23 @@ export async function searchRecipes(filters) {
     console.log(externalRecipes)
     console.log("========================")
 
+    let intKeys = Object.keys(internalRecipes[0]);
+    let exKeys = Object.keys(normaliseExternalRecipe(externalRecipes.data[0]));
+
+
+    console.log('Internal keys:')
+    console.log(intKeys);
+    console.log('External keys:')
+    console.log(exKeys);
+
+    const set2 = new Set(exKeys);
+    const uniqueMatches = [...new Set(intKeys)].filter(item => set2.has(item));
+
+    console.log(uniqueMatches.length); // Output: 2 (matches: 3, 4)
+
+
     return [
         ...internalRecipes,
-        ...externalRecipes.data.map(normalizeExternalRecipe)
+        ...externalRecipes.data.map(normaliseExternalRecipe)
     ]
 }
