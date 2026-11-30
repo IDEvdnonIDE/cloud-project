@@ -21,7 +21,7 @@ export default function Footer() {
           </Link>
           <ul className="list-unstyled mb-0">
             {links.map((l) => (
-              <li key={l.to} className="mb-1">
+              <li key={l.label} className="mb-1">
                 <Link to={l.to} className="text-reset">
                   {l.label}
                 </Link>
