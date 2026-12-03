@@ -1,5 +1,5 @@
 import express from 'express';
-import { getExRecipes } from "./recipeService.js";
+import { getExRecipeById, getExRecipes } from "./recipeService.js";
 
 const router = express.Router();
 
@@ -16,6 +16,11 @@ router.get("/", async (req, res) => {
             error: 'Failed to get recipes'
         });
     }
+})
+
+router.get("/:id", async (req, res) => {
+    const recipe = await getExRecipeById(req.params.id)
+    res.json(recipe)
 })
 
 export default router

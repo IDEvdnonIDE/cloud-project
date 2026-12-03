@@ -1,11 +1,11 @@
-let URL = "https://recipeapi.io/api/v1/recipes?"
+let URL = "https://recipeapi.io/api/v1/recipes"
 
 export async function getExRecipes(query) {
     let urlQuery = new URLSearchParams(query).toString()
 
     try {
         const response = await fetch(
-            URL + urlQuery,
+            `${URL}?${urlQuery}`,
             {
                 headers: {
                     "Authorization": `Bearer ${process.env.RECIPEAPI_KEY}`
@@ -17,13 +17,7 @@ export async function getExRecipes(query) {
             throw new Error(`Recipe API request failed with status ${response.status}`);
         }
 
-        const data = await response.json();
-
-        console.log("These are the foods ===========");
-        console.log(data);
-        console.log("=====================");
-
-        return data;
+        return await response.json();
     } catch (error) {
         console.log(error.message);
 
@@ -33,6 +27,26 @@ export async function getExRecipes(query) {
             meta: {}
         };
     }
+}
 
+export async function getExRecipeById(id) {
+    try {
+        const response = await fetch(
+            `${URL}/${id}`,
+            {
+                headers: {
+                    "Authorization": `Bearer ${process.env.RECIPEAPI_KEY}`
+                }
+            }
+        );
+
+        return await response.json();
+    } catch (error) {
+        console.log(error.message)
+
+        return {
+
+        }
+    }
 
 }

@@ -1,17 +1,6 @@
 import * as api from "./api.js";
 import * as externalApi from "./externalApi.js";
 
-// todo Add this to vite config, and see what to do for deployment
-// server: {
-//     proxy: {
-//         '/api': {
-//             target: 'http://localhost:3000',
-//                 changeOrigin: true
-//         }
-//     }
-// },
-
-
 const capitalize = (value) =>
     value
         ? value.charAt(0).toUpperCase() + value.slice(1).toLowerCase()
@@ -86,29 +75,6 @@ export async function searchRecipes(filters) {
         api.getRecipes(filters),
         externalApi.getExternalRecipes(filters)
     ]);
-
-    console.log("=== INTERNAL RECIPES ===")
-    console.log(internalRecipes)
-    console.log("========================")
-
-    console.log("=== EXTERNAL RECIPES ===")
-    console.log(externalRecipes)
-    console.log("========================")
-
-    let intKeys = Object.keys(internalRecipes[0]);
-    let exKeys = Object.keys(normaliseExternalRecipe(externalRecipes.data[0]));
-
-
-    console.log('Internal keys:')
-    console.log(intKeys);
-    console.log('External keys:')
-    console.log(exKeys);
-
-    const set2 = new Set(exKeys);
-    const uniqueMatches = [...new Set(intKeys)].filter(item => set2.has(item));
-
-    console.log(uniqueMatches.length); // Output: 2 (matches: 3, 4)
-
 
     return [
         ...internalRecipes,
