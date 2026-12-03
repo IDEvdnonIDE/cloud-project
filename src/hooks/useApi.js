@@ -22,8 +22,8 @@ export function useApi(fn, deps = []) {
   useEffect(() => {
     let active = true;
     setState((s) => ({ ...s, loading: true, error: null }));
-    fnRef
-      .current()
+    Promise.resolve()
+      .then(() => fnRef.current())
       .then((data) => active && setState({ data, loading: false, error: null }))
       .catch((error) => active && setState({ data: null, loading: false, error }));
     return () => {

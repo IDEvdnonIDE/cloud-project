@@ -156,6 +156,11 @@ function RecipeView({ id }) {
                 Edit
               </Button>
             )}
+            {!isOwner && user?.role === 'admin' && (
+              <Button as={Link} to={`/admin/recipes/${recipe.id}/edit`} variant="outline-secondary">
+                Edit as admin
+              </Button>
+            )}
           </div>
         </Col>
       </Row>

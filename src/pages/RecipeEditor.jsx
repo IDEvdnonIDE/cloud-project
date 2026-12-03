@@ -16,6 +16,7 @@ const newIngredient = () => ({ key: uid('i'), qty: '', unit: '', step: '', name:
 const newStep = (text = '') => ({ key: uid('s'), text });
 
 const emptyForm = () => ({
+  authorId: '',
   title: '',
   description: '',
   emoji: '🍲',
@@ -34,6 +35,7 @@ const emptyForm = () => ({
 function fromRecipe(r) {
   return {
     ...emptyForm(),
+    authorId: r.authorId,
     title: r.title,
     description: r.description,
     emoji: r.emoji,
@@ -64,13 +66,15 @@ function validate(form) {
   return errors;
 }
 
-export default function RecipeEditor() {
+export default function RecipeEditor({ admin = false }) {
   const { id } = useParams();
   const isEdit = Boolean(id);
   const { user } = useAuth();
   const notify = useToast();
   const navigate = useNavigate();
   const { data: facets } = useApi(() => api.getFacets(), []);
+  const { data: chefs } = useApi(() => (admin ? api.getChefs() : Promise.resolve([])), [admin]);
+  const backTo = admin ? '/admin?tab=recipes' : '/dashboard';
 
   const [form, setForm] = useState(emptyForm);
   const [loading, setLoading] = useState(isEdit);
@@ -83,12 +87,12 @@ export default function RecipeEditor() {
     api
       .getRecipe(id)
       .then((r) => {
-        if (r.authorId !== user.id) setLoadError('You can only edit your own recipes.');
+        if (!admin && r.authorId !== user.id) setLoadError('You can only edit your own recipes.');
         else setForm(fromRecipe(r));
       })
       .catch(() => setLoadError('Recipe not found.'))
       .finally(() => setLoading(false));
-  }, [id, isEdit, user.id]);
+  }, [id, isEdit, admin, user.id]);
 
   const set = (field, value) => setForm((f) => ({ ...f, [field]: value }));
   const field = (name) => (e) => set(name, e.target.value);
@@ -135,6 +139,7 @@ export default function RecipeEditor() {
   const submit = async (e) => {
     e.preventDefault();
     const found = validate(form);
+    if (admin && !form.authorId) found.authorId = 'Choose the chef this recipe belongs to.';
     setErrors(found);
     if (Object.keys(found).length) {
       notify('Please fix the highlighted fields', 'danger');
@@ -145,7 +150,7 @@ export default function RecipeEditor() {
       const payload = { ...form, steps: form.steps.map((s) => s.text) };
       const saved = isEdit ? await api.updateRecipe(id, payload, user) : await api.createRecipe(payload, user);
       notify(isEdit ? 'Recipe updated' : 'Recipe published');
-      navigate(`/recipes/${saved.id}`);
+      navigate(admin ? backTo : `/recipes/${saved.id}`);
     } catch (err) {
       notify(err.message, 'danger');
       setSaving(false);
@@ -167,8 +172,8 @@ export default function RecipeEditor() {
           icon="🚫"
           title={loadError}
           action={
-            <Button as={Link} to="/dashboard">
-              Back to dashboard
+            <Button as={Link} to={backTo}>
+              {admin ? 'Back to admin panel' : 'Back to dashboard'}
             </Button>
           }
         />
@@ -182,12 +187,12 @@ export default function RecipeEditor() {
     totalTime: (Number(form.prepTime) || 0) + (Number(form.cookTime) || 0),
     ups: 0,
     commentCount: 0,
-    author: { id: user.id, name: user.name, avatar: user.avatar },
+    author: (admin && (chefs || []).find((c) => c.id === form.authorId)) || { id: user.id, name: user.name, avatar: user.avatar },
   };
 
   return (
     <Container>
-      <h1 className="h3 mb-4">{isEdit ? 'Edit recipe' : 'New recipe'}</h1>
+      <h1 className="h3 mb-4">{admin && 'Admin · '}{isEdit ? 'Edit recipe' : 'New recipe'}</h1>
       <Form noValidate onSubmit={submit}>
         <Row className="g-4">
           <Col lg={8}>
@@ -197,6 +202,20 @@ export default function RecipeEditor() {
                 <h2 className="h5 mb-0">1. The basics</h2>
               </Card.Header>
               <Card.Body>
+                {admin && (
+                  <Form.Group className="mb-3" controlId="recipe-author">
+                    <Form.Label>Chef</Form.Label>
+                    <Form.Select value={form.authorId} onChange={field('authorId')} isInvalid={!!errors.authorId}>
+                      <option value="">Choose the chef this recipe belongs to…</option>
+                      {(chefs || []).map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {c.name}
+                        </option>
+                      ))}
+                    </Form.Select>
+                    <Form.Control.Feedback type="invalid">{errors.authorId}</Form.Control.Feedback>
+                  </Form.Group>
+                )}
                 <Form.Group className="mb-3" controlId="recipe-title">
                   <Form.Label>Title</Form.Label>
                   <Form.Control value={form.title} onChange={field('title')} maxLength={80} isInvalid={!!errors.title} placeholder="e.g. Grandma’s chicken curry" />
@@ -367,7 +386,7 @@ export default function RecipeEditor() {
               <Button type="submit" size="lg" disabled={saving}>
                 {saving ? 'Saving…' : isEdit ? 'Save changes' : 'Publish recipe'}
               </Button>
-              <Button as={Link} to={isEdit ? `/recipes/${id}` : '/dashboard'} variant="outline-secondary">
+              <Button as={Link} to={admin ? backTo : isEdit ? `/recipes/${id}` : '/dashboard'} variant="outline-secondary">
                 Cancel
               </Button>
             </div>

@@ -7,6 +7,7 @@ import { useToast } from '../context/ToastContext';
 const DEMO_ACCOUNTS = [
   { label: 'Chef', email: 'chef@demo.com' },
   { label: 'Food lover', email: 'user@demo.com' },
+  { label: 'Admin', email: 'admin@demo.com' },
 ];
 
 // Map Firebase error codes to user-friendly messages.
@@ -121,7 +122,7 @@ export default function Login() {
             </Card.Body>
             <Card.Footer className="bg-body-tertiary p-3">
               <div className="small text-body-secondary mb-2">Try a demo account (password: &quot;password&quot;)</div>
-              <div className="d-flex gap-2">
+              <div className="d-flex flex-wrap gap-2">
                 {DEMO_ACCOUNTS.map((a) => (
                   <Button key={a.email} size="sm" variant="outline-secondary" onClick={() => setForm({ email: a.email, password: 'password' })}>
                     {a.label}: {a.email}

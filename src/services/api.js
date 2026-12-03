@@ -1,12 +1,14 @@
 // Firestore-backed API for Spoonful.
 // Function signatures match the old localStorage mock so components
 // that `import * as api` keep working without changes.
-import { db } from './firebase';
+import app, { db } from './firebase';
+import { getApps, initializeApp } from 'firebase/app';
+import { createUserWithEmailAndPassword, getAuth, signOut } from 'firebase/auth';
 import {
   collection, doc, getDoc, getDocs, setDoc, deleteDoc,
-  query, where, writeBatch, increment, documentId,
+  query, where, writeBatch, increment, documentId, getCountFromServer,
 } from 'firebase/firestore';
-import { MEAL_TYPES, DIETS, DIFFICULTIES } from '../utils/constants';
+import { MEAL_TYPES, DIETS, DIFFICULTIES, ROLES } from '../utils/constants';
 
 /* ----------------------------- Helpers ----------------------------- */
 
@@ -19,9 +21,16 @@ function requireUser(user) {
   if (!user) throw new Error('Please log in first.');
 }
 
+const isAdmin = (user) => user?.role === 'admin';
+
+function requireAdmin(user) {
+  requireUser(user);
+  if (!isAdmin(user)) throw new Error('Only admins can do this.');
+}
+
 function requireCreator(user) {
   requireUser(user);
-  if (user.role !== 'creator') throw new Error('Only chefs can manage recipes.');
+  if (user.role !== 'creator' && !isAdmin(user)) throw new Error('Only chefs can manage recipes.');
 }
 
 function sanitizeRecipe(data) {
@@ -177,7 +186,7 @@ export async function createRecipe(data, user) {
   const id = `r${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
   const recipe = {
     ...sanitizeRecipe(data),
-    authorId: user.id,
+    authorId: isAdmin(user) && data.authorId ? data.authorId : user.id,
     createdAt: new Date().toISOString(),
     ups: 0,
     downs: 0,
@@ -192,8 +201,9 @@ export async function updateRecipe(id, data, user) {
   const snap = await getDoc(doc(db, 'recipes', id));
   if (!snap.exists()) throw new Error('Recipe not found');
   const existing = snap.data();
-  if (existing.authorId !== user.id) throw new Error('You can only edit your own recipes.');
+  if (existing.authorId !== user.id && !isAdmin(user)) throw new Error('You can only edit your own recipes.');
   const updated = { ...sanitizeRecipe(data), updatedAt: new Date().toISOString() };
+  if (isAdmin(user) && data.authorId) updated.authorId = data.authorId;
   await setDoc(doc(db, 'recipes', id), updated, { merge: true });
   return { id, ...existing, ...updated };
 }
@@ -202,7 +212,7 @@ export async function deleteRecipe(id, user) {
   requireCreator(user);
   const snap = await getDoc(doc(db, 'recipes', id));
   if (!snap.exists()) throw new Error('Recipe not found');
-  if (snap.data().authorId !== user.id) throw new Error('You can only delete your own recipes.');
+  if (snap.data().authorId !== user.id && !isAdmin(user)) throw new Error('You can only delete your own recipes.');
 
   const batch = writeBatch(db);
 
@@ -341,7 +351,7 @@ export async function deleteComment(commentId, user) {
 
   const recipeSnap = await getDoc(doc(db, 'recipes', comment.recipeId));
   const recipe = recipeSnap.exists() ? recipeSnap.data() : null;
-  const allowed = comment.userId === user.id || recipe?.authorId === user.id;
+  const allowed = comment.userId === user.id || recipe?.authorId === user.id || isAdmin(user);
   if (!allowed) throw new Error('You cannot delete this comment.');
 
   const batch = writeBatch(db);
@@ -391,6 +401,214 @@ export async function toggleFavourite(userId, recipeId) {
 
   const refreshed = await getDoc(userRef);
   return { id: userId, ...refreshed.data() };
+}
+
+/* ------------------------------ Admin ------------------------------ */
+// Admin-only functions: an admin can add, edit and delete anything.
+// Firestore Security Rules must grant users with role "admin" the same access.
+
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const DEFAULT_AVATARS = { user: '🙂', creator: '🧑‍🍳', admin: '🛠️' };
+const BATCH_LIMIT = 450; // Firestore allows 500 writes per batch
+
+const countOf = async (q) => (await getCountFromServer(q)).data().count;
+
+/** Runs batch operations in chunks so large deletes stay under Firestore's limit. */
+async function commitInChunks(ops) {
+  for (let i = 0; i < ops.length; i += BATCH_LIMIT) {
+    const batch = writeBatch(db);
+    ops.slice(i, i + BATCH_LIMIT).forEach((op) => op(batch));
+    await batch.commit();
+  }
+}
+
+/** Returns the ids from `ids` that still exist in the recipes collection. */
+async function existingRecipeIds(ids) {
+  const unique = [...new Set(ids)];
+  const found = new Set();
+  for (let i = 0; i < unique.length; i += 30) {
+    const snap = await getDocs(query(recipesCol, where(documentId(), 'in', unique.slice(i, i + 30))));
+    snap.forEach((d) => found.add(d.id));
+  }
+  return found;
+}
+
+/**
+ * Creates a Firebase Auth account through a second app instance,
+ * so the admin who is signed in stays signed in.
+ */
+async function createAuthAccount(email, password) {
+  const name = 'admin-account-creator';
+  const secondary = getApps().find((a) => a.name === name) || initializeApp(app.options, name);
+  const secondaryAuth = getAuth(secondary);
+  try {
+    const cred = await createUserWithEmailAndPassword(secondaryAuth, email, password);
+    return cred.user.uid;
+  } catch (err) {
+    if (err.code === 'auth/email-already-in-use') throw new Error('Another account already uses this email.');
+    if (err.code === 'auth/weak-password') throw new Error('Password must be at least 6 characters.');
+    if (err.code === 'auth/invalid-email') throw new Error('Enter a valid email address.');
+    throw err;
+  } finally {
+    await signOut(secondaryAuth).catch(() => {});
+  }
+}
+
+export async function getAdminStats(admin) {
+  requireAdmin(admin);
+  const [total, user, creator, admins, comments, recipesSnap] = await Promise.all([
+    countOf(usersCol),
+    countOf(query(usersCol, where('role', '==', 'user'))),
+    countOf(query(usersCol, where('role', '==', 'creator'))),
+    countOf(query(usersCol, where('role', '==', 'admin'))),
+    countOf(commentsCol),
+    getDocs(recipesCol),
+  ]);
+  const cuisines = new Set(recipesSnap.docs.map((d) => d.data().cuisine).filter(Boolean));
+  return {
+    users: { total, user, creator, admin: admins },
+    recipes: recipesSnap.size,
+    cuisines: cuisines.size,
+    comments,
+  };
+}
+
+export async function adminGetUsers(admin) {
+  requireAdmin(admin);
+  const [usersSnap, recipesSnap, commentsSnap] = await Promise.all([getDocs(usersCol), getDocs(recipesCol), getDocs(commentsCol)]);
+  const tally = (snap, field) => {
+    const counts = {};
+    snap.forEach((d) => {
+      const key = d.data()[field];
+      counts[key] = (counts[key] || 0) + 1;
+    });
+    return counts;
+  };
+  const recipeCounts = tally(recipesSnap, 'authorId');
+  const commentCounts = tally(commentsSnap, 'userId');
+  return usersSnap.docs
+    .map((d) => ({ id: d.id, ...d.data(), recipeCount: recipeCounts[d.id] || 0, commentCount: commentCounts[d.id] || 0 }))
+    .sort((a, b) => new Date(b.joinedAt || 0) - new Date(a.joinedAt || 0));
+}
+
+/**
+ * Creates a user (Firebase Auth account + profile) when id is null,
+ * otherwise updates that user's profile. Another user's email or password
+ * can only be changed with the Firebase Admin SDK, so that is refused here.
+ */
+export async function adminSaveUser(id, data, admin) {
+  requireAdmin(admin);
+  const name = (data.name || '').trim();
+  const email = (data.email || '').trim();
+  const password = data.password || '';
+  if (name.length < 2) throw new Error('Name must be at least 2 characters.');
+  if (!EMAIL_PATTERN.test(email)) throw new Error('Enter a valid email address.');
+  if (!ROLES.includes(data.role)) throw new Error('Choose a role.');
+
+  const fields = {
+    name,
+    role: data.role,
+    avatar: (data.avatar || '').trim() || DEFAULT_AVATARS[data.role],
+    bio: (data.bio || '').trim(),
+  };
+
+  if (!id) {
+    if (password.length < 6) throw new Error('Password must be at least 6 characters.');
+    const uid = await createAuthAccount(email, password);
+    const profile = { ...fields, email, dateOfBirth: '', favourites: [], joinedAt: new Date().toISOString() };
+    await setDoc(doc(db, 'users', uid), profile);
+    return { id: uid, ...profile };
+  }
+
+  const ref = doc(db, 'users', id);
+  const snap = await getDoc(ref);
+  if (!snap.exists()) throw new Error('User not found');
+  const current = snap.data();
+  if (id === admin.id && fields.role !== current.role) throw new Error('You cannot change your own role.');
+  if (email.toLowerCase() !== (current.email || '').toLowerCase()) {
+    throw new Error('Email addresses can’t be changed from the admin panel.');
+  }
+  if (password) throw new Error('Passwords can’t be changed from the admin panel. The user can reset theirs from the login page.');
+
+  await setDoc(ref, fields, { merge: true });
+  return { id, ...current, ...fields };
+}
+
+/**
+ * Deletes a user's profile together with their recipes (and the votes and
+ * comments on them), their comments and their votes, keeping the counts on
+ * other recipes correct. Their Firebase Auth login can only be removed with
+ * the Admin SDK or in the Firebase console.
+ */
+export async function adminDeleteUser(id, admin) {
+  requireAdmin(admin);
+  if (id === admin.id) throw new Error('You cannot delete your own account.');
+  const userRef = doc(db, 'users', id);
+  if (!(await getDoc(userRef)).exists()) throw new Error('User not found');
+
+  const [ownRecipes, ownComments, ownVotes] = await Promise.all([
+    getDocs(query(recipesCol, where('authorId', '==', id))),
+    getDocs(query(commentsCol, where('userId', '==', id))),
+    getDocs(query(votesCol, where('userId', '==', id))),
+  ]);
+  const goneRecipes = new Set(ownRecipes.docs.map((d) => d.id));
+  const ops = [];
+
+  // Their recipes, with every vote and comment on them
+  for (const recipe of ownRecipes.docs) {
+    const [votes, comments] = await Promise.all([
+      getDocs(query(votesCol, where('recipeId', '==', recipe.id))),
+      getDocs(query(commentsCol, where('recipeId', '==', recipe.id))),
+    ]);
+    votes.forEach((d) => ops.push((b) => b.delete(d.ref)));
+    comments.forEach((d) => ops.push((b) => b.delete(d.ref)));
+    ops.push((b) => b.delete(recipe.ref));
+  }
+
+  // Their comments and votes on other people's recipes, with the counts adjusted
+  const elsewhereComments = ownComments.docs.filter((d) => !goneRecipes.has(d.data().recipeId));
+  const elsewhereVotes = ownVotes.docs.filter((d) => !goneRecipes.has(d.data().recipeId));
+  const stillThere = await existingRecipeIds([...elsewhereComments, ...elsewhereVotes].map((d) => d.data().recipeId));
+
+  elsewhereComments.forEach((d) => {
+    const { recipeId } = d.data();
+    ops.push((b) => b.delete(d.ref));
+    if (stillThere.has(recipeId)) ops.push((b) => b.update(doc(db, 'recipes', recipeId), { commentCount: increment(-1) }));
+  });
+  elsewhereVotes.forEach((d) => {
+    const { recipeId, value } = d.data();
+    ops.push((b) => b.delete(d.ref));
+    if (stillThere.has(recipeId)) ops.push((b) => b.update(doc(db, 'recipes', recipeId), { [value === 1 ? 'ups' : 'downs']: increment(-1) }));
+  });
+
+  ops.push((b) => b.delete(userRef));
+  await commitInChunks(ops);
+}
+
+export async function adminGetComments(admin) {
+  requireAdmin(admin);
+  const [commentsSnap, recipesSnap] = await Promise.all([getDocs(commentsCol), getDocs(recipesCol)]);
+  const recipes = Object.fromEntries(recipesSnap.docs.map((d) => [d.id, d.data()]));
+  const comments = commentsSnap.docs
+    .map((d) => ({ id: d.id, ...d.data() }))
+    .filter((c) => recipes[c.recipeId])
+    .sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+  const authors = await fetchAuthors(comments.map((c) => c.userId));
+  return comments.map((c) => ({
+    ...c,
+    author: authors[c.userId] || { id: c.userId, name: 'Deleted user', avatar: '👤' },
+    recipe: { id: c.recipeId, title: recipes[c.recipeId].title, emoji: recipes[c.recipeId].emoji },
+  }));
+}
+
+export async function adminUpdateComment(id, body, admin) {
+  requireAdmin(admin);
+  const text = body.trim();
+  if (!text) throw new Error('Comment cannot be empty.');
+  if (text.length > 1000) throw new Error('Comments are limited to 1000 characters.');
+  const ref = doc(db, 'comments', id);
+  if (!(await getDoc(ref)).exists()) throw new Error('Comment not found');
+  await setDoc(ref, { body: text, editedAt: new Date().toISOString() }, { merge: true });
 }
 
 // Auth functions — kept as stubs for backward compatibility.

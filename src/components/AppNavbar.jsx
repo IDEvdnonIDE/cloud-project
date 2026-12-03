@@ -97,6 +97,11 @@ export default function AppNavbar() {
                     </NavDropdown.Item>
                   </>
                 )}
+                {user.role === 'admin' && (
+                  <NavDropdown.Item as={Link} to="/admin" onClick={close}>
+                    Admin panel
+                  </NavDropdown.Item>
+                )}
                 <NavDropdown.Divider />
                 <NavDropdown.Item onClick={onLogout}>Log out</NavDropdown.Item>
               </NavDropdown>
