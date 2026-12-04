@@ -1,0 +1,24 @@
+# Files kept out of the frontend build context (root Dockerfile).
+# Dependencies are reinstalled inside the build stage with `npm ci`.
+node_modules
+server/node_modules
+# Build output is produced inside the image, never copied in.
+dist
+dist-ssr
+# Secrets: Firebase values are passed as --build-arg, never copied as a file.
+.env
+.env.*
+*.env
+# Version control and editor noise.
+.git
+.gitignore
+.vscode
+.idea
+.DS_Store
+*.log
+# Not part of the frontend: the API has its own image, k8s/deploy are config only.
+server
+k8s
+deploy
+docker-compose.yml
+*.md

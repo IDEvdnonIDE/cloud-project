@@ -1,0 +1,46 @@
+# OPTIONAL fallback for HTTPS without a domain: same Ingress, but terminating TLS
+# with a self-signed certificate stored in a Kubernetes TLS Secret.
+# Browsers will show a warning (the certificate isn't from a trusted CA), but the
+# traffic is encrypted, which is enough to show HTTPS working in the video.
+#
+#   openssl req -x509 -nodes -newkey rsa:2048 -days 30 \
+#     -keyout tls.key -out tls.crt -subj "/CN=spoonful.local"
+#   kubectl create secret tls spoonful-tls --cert=tls.crt --key=tls.key
+#   rm tls.key tls.crt            # don't leave the private key lying around / committed
+#   kubectl apply -f k8s/optional-https/ingress-self-signed.yaml
+#   curl -k https://<INGRESS-IP>/api/v1/whoami
+#
+# Don't apply this together with ingress-managed-cert.yaml (both are named "spoonful").
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: spoonful
+  annotations:
+    kubernetes.io/ingress.class: "gce"
+spec:
+  tls:
+    - secretName: spoonful-tls
+  rules:
+    - http:
+        paths:
+          - path: /api
+            pathType: Prefix
+            backend:
+              service:
+                name: api
+                port:
+                  number: 80
+          - path: /health
+            pathType: Exact
+            backend:
+              service:
+                name: api
+                port:
+                  number: 80
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: frontend
+                port:
+                  number: 80

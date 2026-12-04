@@ -1,0 +1,96 @@
+# Spoonful API Deployment: runs the Express server (server/Dockerfile) as several
+# identical pods. The Service in api-service.yaml load-balances across them and the
+# HorizontalPodAutoscaler in api-hpa.yaml changes the replica count with CPU load.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: api
+  labels:
+    app: spoonful-api
+spec:
+  # Starting size. Once the HPA is applied it owns the replica count (2-6).
+  replicas: 3
+  selector:
+    matchLabels:
+      app: spoonful-api
+  # Rolling updates replace pods one at a time, so the API stays up during a deploy.
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
+  template:
+    metadata:
+      labels:
+        app: spoonful-api
+    spec:
+      # Prefer putting replicas on different nodes, so one node failing doesn't take them all down.
+      affinity:
+        podAntiAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              podAffinityTerm:
+                topologyKey: kubernetes.io/hostname
+                labelSelector:
+                  matchLabels:
+                    app: spoonful-api
+      # Max time Kubernetes waits after SIGTERM before SIGKILL (tini forwards SIGTERM to node).
+      terminationGracePeriodSeconds: 30
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000 # the "node" user from the node:20-alpine image
+      containers:
+        - name: api
+          # PROJECT_ID is replaced at apply time (see deploy/README.md).
+          image: europe-west2-docker.pkg.dev/PROJECT_ID/spoonful/api:v1
+          imagePullPolicy: Always
+          ports:
+            - name: http
+              containerPort: 3000
+          env:
+            - name: PORT
+              value: "3000"
+            # Turns on GET /api/v1/stress, used to generate CPU load in the autoscaling demo.
+            - name: ENABLE_STRESS_ENDPOINT
+              value: "true"
+            # recipeapi.io key, read from the Secret (never stored in the image or in git).
+            - name: RECIPEAPI_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: spoonful-secrets
+                  key: RECIPEAPI_KEY
+          # Requests: what the scheduler reserves, and the baseline the HPA's 50% target is measured against.
+          # Limits: the most the container may use (CPU is throttled, memory over the limit gets OOM-killed).
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: 250m
+              memory: 256Mi
+          # Readiness: only pods that pass get traffic from the Service.
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: http
+            initialDelaySeconds: 2
+            periodSeconds: 5
+            failureThreshold: 2
+          # Liveness: if /health stops answering, Kubernetes restarts the container.
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 10
+            failureThreshold: 3
+          lifecycle:
+            # Wait briefly before shutdown so the load balancer stops routing to this pod first.
+            preStop:
+              exec:
+                command: ["sleep", "5"]
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]

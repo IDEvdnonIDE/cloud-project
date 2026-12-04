@@ -1,0 +1,58 @@
+# nginx config for the frontend container (root Dockerfile).
+#
+# The official nginx image runs envsubst on /etc/nginx/templates/*.template at
+# start-up and writes the result to /etc/nginx/conf.d/. Only variables that exist
+# in the environment are replaced, so nginx's own $uri etc. stay untouched.
+#
+#   ${API_UPSTREAM}          where /api/ is proxied to
+#                            (docker compose: http://api:3000,
+#                             Kubernetes:     http://api.default.svc.cluster.local)
+#   ${NGINX_LOCAL_RESOLVERS} DNS server(s) from /etc/resolv.conf, filled in by the
+#                            image because NGINX_ENTRYPOINT_LOCAL_RESOLVERS=1.
+
+server {
+    listen 80;
+    server_name _;
+
+    root  /usr/share/nginx/html;
+    index index.html;
+
+    # Look the API host up at request time (not just once at start-up), so the
+    # frontend still starts when the API is down and follows DNS changes.
+    resolver ${NGINX_LOCAL_RESOLVERS} valid=10s ipv6=off;
+    set $api_upstream ${API_UPSTREAM};
+
+    # Health endpoint for Kubernetes probes on the frontend pods.
+    location = /healthz {
+        access_log off;
+        default_type application/json;
+        return 200 '{"status":"ok"}';
+    }
+
+    # Backend calls: /api/... is forwarded unchanged to the API service.
+    location /api/ {
+        proxy_pass $api_upstream;
+        proxy_http_version 1.1;
+        proxy_set_header Host              $host;
+        proxy_set_header X-Real-IP         $remote_addr;
+        proxy_set_header X-Forwarded-For   $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+
+    # Vite puts content-hashed files in /assets/, so they can be cached for a long time.
+    location /assets/ {
+        expires 1y;
+        add_header Cache-Control "public, immutable";
+        try_files $uri =404;
+    }
+
+    # React Router: any path that isn't a real file is served index.html and
+    # the client-side router renders the right page (e.g. /recipes/42).
+    location / {
+        try_files $uri /index.html;
+        add_header Cache-Control "no-cache";
+    }
+
+    gzip on;
+    gzip_types text/css application/javascript application/json image/svg+xml;
+}
