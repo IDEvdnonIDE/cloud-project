@@ -12,5 +12,13 @@ export default defineConfig({
         silenceDeprecations: ['import'],
       },
     },
-  },
+  }, // Add this to vite config, and remove for deployment (what to do for it instead?)
+  server: {
+    proxy: {
+        '/api': {
+            target: 'http://localhost:3000',
+                changeOrigin: true
+        }
+    }
+  }
 })
