@@ -5,6 +5,7 @@ import ProtectedRoute from './components/ProtectedRoute';
 import ScrollToTop from './components/ScrollToTop';
 import { AuthProvider } from './context/AuthContext';
 import { ToastProvider } from './context/ToastContext';
+import Admin from './pages/Admin';
 import ChefProfile from './pages/ChefProfile';
 import Chefs from './pages/Chefs';
 import Dashboard from './pages/Dashboard';
@@ -63,6 +64,30 @@ export default function App() {
                   element={
                     <ProtectedRoute roles={['creator']}>
                       <RecipeEditor />
+                    </ProtectedRoute>
+                  }
+                />
+                <Route
+                  path="/admin"
+                  element={
+                    <ProtectedRoute roles={['admin']}>
+                      <Admin />
+                    </ProtectedRoute>
+                  }
+                />
+                <Route
+                  path="/admin/recipes/new"
+                  element={
+                    <ProtectedRoute roles={['admin']}>
+                      <RecipeEditor key="admin-new" admin />
+                    </ProtectedRoute>
+                  }
+                />
+                <Route
+                  path="/admin/recipes/:id/edit"
+                  element={
+                    <ProtectedRoute roles={['admin']}>
+                      <RecipeEditor admin />
                     </ProtectedRoute>
                   }
                 />

@@ -10,6 +10,7 @@ import { useAuth } from '../context/AuthContext';
 import { useApi } from '../hooks/useApi';
 import * as api from '../services/api';
 import { difficultyBadge, formatDate, formatQty, formatTime } from '../utils/format';
+import * as externalApi from "../services/externalApi.js";
 
 function Stat({ label, value }) {
   return (
@@ -64,7 +65,18 @@ function CookMode({ recipe, show, onHide }) {
 
 function RecipeView({ id }) {
   const { user } = useAuth();
-  const { data: recipe, loading, error } = useApi(() => api.getRecipe(id), [id]);
+  const isExternal = id.startsWith("external-");
+
+  const {
+    data: recipe,
+    loading,
+    error
+  } = useApi(
+      () => isExternal
+          ? externalApi.getExternalRecipe(id)
+          : api.getRecipe(id),
+      [id]
+  )
   const [servings, setServings] = useState(null);
   const [checked, setChecked] = useState({});
   const [cookMode, setCookMode] = useState(false);
@@ -126,17 +138,20 @@ function RecipeView({ id }) {
           </div>
           <h1 className="display-6 fw-bold">{recipe.title}</h1>
           <p className="lead text-body-secondary">{recipe.description}</p>
-          <p>
-            By{' '}
-            <Link to={`/chefs/${recipe.author.id}`} className="fw-semibold">
-              {recipe.author.avatar?.startsWith('http') ? (
-                <img src={recipe.author.avatar} alt="" width={24} height={24} className="rounded-circle" referrerPolicy="no-referrer" />
-              ) : (
-                recipe.author.avatar
-              )}{' '}{recipe.author.name}
-            </Link>{' '}
-            <span className="text-body-secondary">· {formatDate(recipe.createdAt)}</span>
-          </p>
+
+          {recipe.author && (
+            <p>
+              By{' '}
+              <Link to={`/chefs/${recipe.author.id}`} className="fw-semibold">
+                {recipe.author.avatar?.startsWith('http') ? (
+                  <img src={recipe.author.avatar} alt="" width={24} height={24} className="rounded-circle" referrerPolicy="no-referrer" />
+                ) : (
+                  recipe.author.avatar
+                )}{' '}{recipe.author.name}
+              </Link>{' '}
+              <span className="text-body-secondary">· {formatDate(recipe.createdAt)}</span>
+            </p>
+          )}
 
           <Row xs={2} sm={4} className="g-2 mb-4">
             <Stat label="Prep" value={formatTime(recipe.prepTime)} />
@@ -154,6 +169,11 @@ function RecipeView({ id }) {
             {isOwner && (
               <Button as={Link} to={`/dashboard/recipes/${recipe.id}/edit`} variant="outline-secondary">
                 Edit
+              </Button>
+            )}
+            {!isOwner && user?.role === 'admin' && (
+              <Button as={Link} to={`/admin/recipes/${recipe.id}/edit`} variant="outline-secondary">
+                Edit as admin
               </Button>
             )}
           </div>

@@ -1,35 +1,52 @@
-let URL = "https://recipeapi.io/api/v1/recipes?"
+let URL = "https://recipeapi.io/api/v1/recipes"
 
-export async function getExRecipes(filters) {
-    const filteredQuery = [];
-    let idx = 0;
-
-    console.log("These are the filters")
-    console.log(filters)
-    if (filters.q) filteredQuery[idx++] = `search=${filters.q}`;
-    if (filters.ingredients.length) filteredQuery[idx++]=`ingredients=${filters.ingredients.join(',')}`; // check whether ingredients
-    // if (filters.maxTime) filteredQuery[idx++] = `maxTime=${filters.maxTime}`; // Cannot do filter since 3rd API is together
-    if (filters.difficulty) filteredQuery[idx++]=`difficulty=${filters.difficulty}`;
-    if (filters.cuisine) filteredQuery[idx++]=`cuisine=${filters.cuisine}`;
-    if (filters.mealType) filteredQuery[idx++]=`meal_type=${filters.mealType}`;
-    if (filters.diets.length) filteredQuery[idx++]=`dietary_tags=${filters.diets[0]}`; // multiple diary tags not supported, so after fetching
-
-    const query = URL + filteredQuery.join('&');
-
-    console.log(filteredQuery);
-    console.log(query);
+export async function getExRecipes(query) {
+    let urlQuery = new URLSearchParams(query).toString()
 
     try {
         const response = await fetch(
-            query,
+            `${URL}?${urlQuery}`,
             {
-                method: 'GET',
+                headers: {
+                    "Authorization": `Bearer ${process.env.RECIPEAPI_KEY}`
+                }
+            }
+        );
+
+        if (!response.ok) {
+            throw new Error(`Recipe API request failed with status ${response.status}`);
+        }
+
+        return await response.json();
+    } catch (error) {
+        console.log(error.message);
+
+        return {
+            data: [],
+            links: {},
+            meta: {}
+        };
+    }
+}
+
+export async function getExRecipeById(id) {
+    try {
+        const response = await fetch(
+            `${URL}/${id}`,
+            {
                 headers: {
                     'Authorization': `Bearer ${process.env.RECIPEAPI_KEY}`,
                 }
             }
         );
-    } catch (error) {}
 
+        return await response.json();
+    } catch (error) {
+        console.log(error.message)
+
+        return {
+
+        }
+    }
 
 }

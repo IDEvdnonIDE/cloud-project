@@ -24,3 +24,7 @@ export const EMOJIS = ['🍲', '🍜', '🍝', '🍛', '🍕', '🥗', '🍣', '
 export const UNITS = ['g', 'kg', 'ml', 'l', 'tsp', 'tbsp', 'cup', 'cm', 'pinch', 'handful', 'clove', 'slice'];
 
 export const PAGE_SIZE = 9;
+
+export const ROLES = ['user', 'creator', 'admin'];
+
+export const ROLE_LABELS = {user: 'Food lover', creator: 'Chef', admin: 'Admin'};
