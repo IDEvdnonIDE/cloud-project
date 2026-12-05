@@ -1,0 +1,242 @@
+{
+    "openapi": "3.0.3",
+    "info": {
+      "title": "User API",
+      "version": "0.1.0",
+      "description": "Proposed contract, not a deployed API. Covers user authentication, registration, and profile management.\nJSON bodies use camelCase; timestamps are UTC strings.\nUnknown input fields and explicit nulls are rejected unless allowed.\nCreate requests cannot assign IDs, authorId or derived fields.\n"
+    },
+    "servers": [
+      {
+        "url": "http://host/api/v1",
+        "description": "Local development placeholder."
+      }
+    ],
+    "tags": [
+      {
+        "name": "Users"
+      }
+    ],
+    "paths": {
+        "/customer-profile": {
+            "get": {
+                "tags": [
+                    "Users"
+                ],
+                "operationId": "getProfile",
+                "summary": "Get the profile of the current user",
+                "description": "Gets the profile of the current user. Guests will be redirected to the login page.",
+                "security": [
+                    {
+                        "firebaseBearer": []
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Profile retrieved.",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/CustomerProfileResponse"
+                                }
+                            }
+                        },
+                        "links": {
+                            "updateProfile": {
+                                "operationId": "updateProfile",
+                                "description": "Update the profile of the current user.",
+                                "parameters": {
+                                    "userId": "$request.path.userId"
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/Unauthorized"
+                    },
+                    "404": {
+                        "$ref": "#/components/responses/NotFound"
+                    },
+                    "429": {
+                        "$ref": "#/components/responses/TooManyRequests"
+                    },
+                    "500": {
+                        "$ref": "#/components/responses/InternalError"
+                    }
+                }
+            }
+        },
+        "/chef":{
+            "get": {
+                "tags": [
+                    "Users"
+                ],
+                "operationId": "getChefProfile",
+                "summary": "Get the profile of a chef",
+                "description": "Gets the profile of a chef.",
+                "security": [
+                    {
+                        "firebaseBearer": []
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Chef profile retrieved.",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ChefProfileResponse"
+                                }
+                            }
+                        }
+                    }
+                },
+                "401": {
+                    "$ref": "#/components/responses/Unauthorized"
+                },
+                "404": {
+                    "$ref": "#/components/responses/NotFound"
+                },
+                "429": {
+                    "$ref": "#/components/responses/TooManyRequests"
+                },
+                "500": {
+                    "$ref": "#/components/responses/InternalError"
+                }
+            }
+        }
+    },
+    "components": {
+        "schemas": {
+            "CustomerProfile": {
+                "type": "object",
+                "required": [
+                    "userId"
+                ],
+                "properties": {
+                    "userId": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 100,
+                        "description": "The ID of the user to get the profile of.",
+                        "example": "user_123"
+                    },
+                    "displayName": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 100,
+                        "description": "The display name of the user.",
+                        "example": "John Doe"
+                    },
+                    "email": {
+                        "type": "string",
+                        "format": "email",
+                        "description": "The email address of the user.",
+                        "example": "john.doe@example.com"
+                    },
+                    "photoUrl": {
+                        "type": "string",
+                        "format": "uri",
+                        "description": "The URL of the user's profile picture.",
+                        "example": "https://example.com/profile.jpg"
+                    },
+                    "joinDate": {
+                        "type": "string",
+                        "format": "date-time",
+                        "description": "The date and time the user was created.",
+                        "example": "2021-01-01T00:00:00Z"
+                    },
+                    "favouritedRecipes": {
+                        "type": "array",
+                        "items": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 100,
+                            "description": "The ID of the recipe that the user has favourited.",
+                            "example": "recipe_123"
+                        }
+                    },
+                    "comments": {
+                        "type": "array",
+                        "items": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 100,
+                            "description": "The ID of the comment that the user has made.",
+                            "example": "comment_123"
+                        }
+                    },
+                    "bio":{
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 1000,
+                        "description": "The bio of the user.",
+                        "example": "I'm a software engineer and I love to code."
+                    }
+                }
+            },
+            "CustomerProfileResponse": {
+                "type": "object",
+                "required": [
+                    "data"
+                ],
+                "properties": {
+                    "data": {
+                        "$ref": "#/components/schemas/CustomerProfile"
+                    }                    
+                }
+            },
+            "CustomerProfileUpdate": {
+                "type": "object",
+                "required": [
+                    "userId"
+                ],
+                "properties": {
+                    "userId": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 100,
+                        "description": "The ID of the user to update the profile of.",
+                        "example": "user_123"
+                    },
+                    "displayName": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 100,
+                        "description": "The display name of the user.",
+                        "example": "John Doe"
+                    },
+                    "photoUrl": {
+                        "type": "string",
+                        "format": "uri",
+                        "description": "The URL of the user's profile picture.",
+                        "example": "https://example.com/profile.jpg"
+                    },
+                    "bio": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 1000,
+                        "description": "The bio of the user.",
+                        "example": "I'm a software engineer and I love to code."
+                    }
+                }
+            },
+            "ChefProfile": {
+                "type": "object",
+                "required": [
+                    "userId"
+                ],
+                "properties": {
+                    "userId": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 100,
+                        "description": "The ID of the user to get the profile of.",
+                        "example": "user_123"
+                    }
+                }
+            },
+            "ChefProfileResponse": {
+        }
+    }
+    }
+}
