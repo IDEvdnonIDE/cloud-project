@@ -7,6 +7,7 @@ import SearchFilters from '../components/SearchFilters';
 import { useApi } from '../hooks/useApi';
 import * as api from '../services/api';
 import { PAGE_SIZE, SORT_OPTIONS } from '../utils/constants';
+import { searchRecipes } from "../services/recipesSearchService.js";
 
 const list = (value) => (value ? value.split(',').map((s) => s.trim()).filter(Boolean) : []);
 
@@ -37,7 +38,11 @@ export default function Recipes() {
   const [showFilters, setShowFilters] = useState(false);
 
   const { data: facets } = useApi(() => api.getFacets(), []);
-  const { data, loading, error } = useApi(() => api.getRecipes(filters), [filters]);
+  // const { data, loading, error } = useApi(() => api.getRecipes(filters), [filters]);
+const { data, loading , error } = useApi( // See where to call ex recipes, since api.js applies filter
+    () => searchRecipes(filters), // See if recipes is only used on results upon normal search
+    [filters]
+)
 
   const update = (changes) => {
     const next = new URLSearchParams(params);

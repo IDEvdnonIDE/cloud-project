@@ -23,7 +23,7 @@ export default function CommentSection({ recipe }) {
   const [deleting, setDeleting] = useState(false);
 
   const comments = data || [];
-  const canDelete = (c) => user && (c.userId === user.id || recipe.authorId === user.id);
+  const canDelete = (c) => user && (c.userId === user.id || recipe.authorId === user.id || user.role === 'admin');
 
   const submit = async (e) => {
     e.preventDefault();

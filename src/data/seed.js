@@ -3,6 +3,17 @@
 
 export const seedUsers = [
   {
+    id: 'u0',
+    name: 'Site Admin',
+    email: 'admin@demo.com',
+    password: 'password',
+    role: 'admin',
+    avatar: '🛠️',
+    bio: 'Keeps the recipe book tidy.',
+    favourites: [],
+    joinedAt: '2026-01-01T09:00:00Z',
+  },
+  {
     id: 'u1',
     name: 'Jian Lin',
     email: 'chef@demo.com',
