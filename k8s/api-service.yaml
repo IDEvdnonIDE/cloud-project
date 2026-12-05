@@ -1,0 +1,24 @@
+# Exposes the API pods behind one stable address.
+#
+# type: LoadBalancer makes GKE create a Google Cloud external TCP/UDP network load
+# balancer with a public IP. It spreads connections across all *ready* pods
+# labelled app=spoonful-api, so pods added by the HPA get traffic automatically
+# and deleted or failing pods are taken out.
+#
+# Inside the cluster the same Service is reachable as http://api (port 80);
+# the frontend's nginx proxies /api/ to it.
+apiVersion: v1
+kind: Service
+metadata:
+  name: api
+  labels:
+    app: spoonful-api
+spec:
+  type: LoadBalancer
+  selector:
+    app: spoonful-api
+  ports:
+    - name: http
+      port: 80          # public / cluster port
+      targetPort: http  # containerPort 3000 in api-deployment.yaml
+      protocol: TCP

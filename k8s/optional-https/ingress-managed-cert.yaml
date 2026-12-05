@@ -1,0 +1,67 @@
+# OPTIONAL (HTTPS, 3 marks): Google Cloud HTTP(S) Load Balancer + Google-managed certificate.
+#
+# Needs a hostname whose DNS A record points at a reserved global static IP.
+# With no domain, use the free wildcard DNS service sslip.io: if the IP is
+# 34.1.2.3, DOMAIN is 34-1-2-3.sslip.io. Steps are in deploy/README.md ("Optional: HTTPS").
+#
+# Replace DOMAIN before applying:
+#   sed "s/DOMAIN/$DOMAIN/g" k8s/optional-https/ingress-managed-cert.yaml | kubectl apply -f -
+#
+# Provisioning the certificate takes 15-60 minutes after DNS resolves.
+# Check with: kubectl describe managedcertificate spoonful-cert
+---
+# The certificate Google issues and renews for DOMAIN.
+apiVersion: networking.gke.io/v1
+kind: ManagedCertificate
+metadata:
+  name: spoonful-cert
+spec:
+  domains:
+    - DOMAIN
+---
+# Redirect plain HTTP to HTTPS at the load balancer.
+apiVersion: networking.gke.io/v1beta1
+kind: FrontendConfig
+metadata:
+  name: spoonful-frontendconfig
+spec:
+  redirectToHttps:
+    enabled: true
+---
+# Layer-7 routing: /api/* and /health go to the api Service, everything else to the frontend.
+# GKE builds the backend health checks from the pods' readinessProbes (/health, /healthz).
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: spoonful
+  annotations:
+    kubernetes.io/ingress.class: "gce"                                   # external Google Cloud LB
+    kubernetes.io/ingress.global-static-ip-name: "spoonful-ip"           # gcloud compute addresses create spoonful-ip --global
+    networking.gke.io/managed-certificates: "spoonful-cert"
+    networking.gke.io/v1beta1.FrontendConfig: "spoonful-frontendconfig"
+spec:
+  rules:
+    - host: DOMAIN
+      http:
+        paths:
+          - path: /api
+            pathType: Prefix
+            backend:
+              service:
+                name: api
+                port:
+                  number: 80
+          - path: /health
+            pathType: Exact
+            backend:
+              service:
+                name: api
+                port:
+                  number: 80
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: frontend
+                port:
+                  number: 80

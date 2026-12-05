@@ -35,7 +35,7 @@ export async function getExRecipeById(id) {
             `${URL}/${id}`,
             {
                 headers: {
-                    "Authorization": `Bearer ${process.env.RECIPEAPI_KEY}`
+                    'Authorization': `Bearer ${process.env.RECIPEAPI_KEY}`,
                 }
             }
         );

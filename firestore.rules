@@ -1,0 +1,56 @@
+// Firestore Security Rules for Spoonful
+// Deployed via Firebase Console > Firestore > Rules
+// Four access levels: guest (read-only), user (vote/comment),
+// creator (manage own recipes), admin (full control)
+
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isSignedIn() { return request.auth != null; }
+
+    function isOwner(uid) { return isSignedIn() && request.auth.uid == uid; }
+
+    // Fetches the caller's role from their /users document
+    function userRole() { return get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role; }
+
+    function isAdmin() { return isSignedIn() && userRole() == 'admin'; }
+
+    // Creators and admins can both manage recipes
+    function isCreator() { return isSignedIn() && (userRole() == 'creator' || userRole() == 'admin'); }
+
+    match /users/{userId} {
+      allow read: if true;
+      // Users can update their own profile but cannot change their own role
+      allow update: if isOwner(userId) && !('role' in request.resource.data && request.resource.data.role != resource.data.role);
+      allow create: if isOwner(userId);
+      allow delete: if false;
+    }
+
+    match /recipes/{recipeId} {
+      allow read: if true;
+      // Only creators/admins can publish recipes under their own authorId
+      allow create: if isCreator() && request.resource.data.authorId == request.auth.uid;
+      // Any signed-in user can update vote/comment counters (used by writeBatch in api.js)
+      allow update: if isSignedIn() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['ups', 'downs', 'commentCount']);
+      // Recipe author or admin can fully update/delete
+      allow update: if isAdmin() || (isCreator() && resource.data.authorId == request.auth.uid);
+      allow delete: if isAdmin() || (isCreator() && resource.data.authorId == request.auth.uid);
+    }
+
+    // Doc ID pattern: {recipeId}_{userId}
+    match /votes/{voteId} {
+      allow read: if true;
+      allow create: if isSignedIn() && request.resource.data.userId == request.auth.uid;
+      allow update: if isSignedIn() && resource.data.userId == request.auth.uid;
+      allow delete: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
+    }
+
+    match /comments/{commentId} {
+      allow read: if true;
+      allow create: if isSignedIn() && request.resource.data.userId == request.auth.uid;
+      allow update: if isSignedIn() && resource.data.userId == request.auth.uid;
+      allow delete: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
+    }
+  }
+}

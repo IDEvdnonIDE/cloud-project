@@ -1,0 +1,15 @@
+# Lists the manifests deployed to GKE. Apply with (see deploy/README.md):
+#
+#   kubectl kustomize k8s | sed "s/PROJECT_ID/$PROJECT_ID/g" | kubectl apply -f -
+#
+# secret.example.yaml and optional-https/ are deliberately NOT listed here:
+# the Secret is created separately with the real key, and HTTPS is optional.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+resources:
+  - api-deployment.yaml
+  - api-service.yaml
+  - api-hpa.yaml
+  - frontend-deployment.yaml
+  - frontend-service.yaml

@@ -1,0 +1,11 @@
+# Files kept out of the API build context (server/Dockerfile).
+# node_modules is reinstalled inside the image with `npm ci`.
+node_modules
+npm-debug.log*
+# Secrets must never be copied into an image.
+.env
+.env.*
+*.env
+# Docker files themselves are not needed at runtime.
+Dockerfile
+.dockerignore
