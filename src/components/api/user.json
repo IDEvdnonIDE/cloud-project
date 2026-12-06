@@ -1,242 +1,1343 @@
 {
-    "openapi": "3.0.3",
-    "info": {
-      "title": "User API",
-      "version": "0.1.0",
-      "description": "Proposed contract, not a deployed API. Covers user authentication, registration, and profile management.\nJSON bodies use camelCase; timestamps are UTC strings.\nUnknown input fields and explicit nulls are rejected unless allowed.\nCreate requests cannot assign IDs, authorId or derived fields.\n"
+  "openapi": "3.0.3",
+  "info": {
+    "title": "User API",
+    "version": "0.1.0",
+    "description": "Proposed contract, not a deployed API. Covers the signed-in user's profile,\npublic chef profiles, and admin account management.\nLogin, Google sign-in and logout stay on the Firebase client. This API stores the profile.\nJSON bodies use camelCase; timestamps are UTC strings.\nUnknown input fields and explicit nulls are rejected unless a property is nullable.\nClients cannot assign userId, email or joinedAt.\n"
+  },
+  "servers": [
+    {
+      "url": "http://host/api/v1",
+      "description": "Local development placeholder."
+    }
+  ],
+  "tags": [
+    {
+      "name": "Users",
+      "description": "The signed-in user's profile and admin account management."
     },
-    "servers": [
-      {
-        "url": "http://host/api/v1",
-        "description": "Local development placeholder."
-      }
-    ],
-    "tags": [
-      {
-        "name": "Users"
-      }
-    ],
-    "paths": {
-        "/customer-profile": {
-            "get": {
-                "tags": [
-                    "Users"
-                ],
-                "operationId": "getProfile",
-                "summary": "Get the profile of the current user",
-                "description": "Gets the profile of the current user. Guests will be redirected to the login page.",
-                "security": [
-                    {
-                        "firebaseBearer": []
-                    }
-                ],
-                "responses": {
-                    "200": {
-                        "description": "Profile retrieved.",
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/CustomerProfileResponse"
-                                }
-                            }
-                        },
-                        "links": {
-                            "updateProfile": {
-                                "operationId": "updateProfile",
-                                "description": "Update the profile of the current user.",
-                                "parameters": {
-                                    "userId": "$request.path.userId"
-                                }
-                            }
-                        }
-                    },
-                    "401": {
-                        "$ref": "#/components/responses/Unauthorized"
-                    },
-                    "404": {
-                        "$ref": "#/components/responses/NotFound"
-                    },
-                    "429": {
-                        "$ref": "#/components/responses/TooManyRequests"
-                    },
-                    "500": {
-                        "$ref": "#/components/responses/InternalError"
-                    }
-                }
+    {
+      "name": "Chefs",
+      "description": "Public profiles of users whose role is creator."
+    }
+  ],
+  "paths": {
+    "/users/me": {
+      "post": {
+        "tags": [
+          "Users"
+        ],
+        "operationId": "createOwnProfile",
+        "summary": "Create the signed-in user's profile",
+        "description": "Creates the profile after email registration or first-time Google sign-up. The Firebase account already exists; this call stores the application profile.\nuserId and email are taken from the Firebase ID token. The server sets joinedAt, stores an empty bio, and sets avatar to the token's photo URL when one is present, otherwise the default for the role.\nrole admin cannot be chosen here. A second call cannot change role: the server returns 409 when this token already has a profile.\n",
+        "security": [
+          {
+            "firebaseBearer": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateOwnProfileRequest"
+              },
+              "example": {
+                "name": "John Doe",
+                "role": "user",
+                "dateOfBirth": "2000-01-01"
+              }
             }
+          }
         },
-        "/chef":{
-            "get": {
-                "tags": [
-                    "Users"
-                ],
-                "operationId": "getChefProfile",
-                "summary": "Get the profile of a chef",
-                "description": "Gets the profile of a chef.",
-                "security": [
-                    {
-                        "firebaseBearer": []
-                    }
-                ],
-                "responses": {
-                    "200": {
-                        "description": "Chef profile retrieved.",
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/ChefProfileResponse"
-                                }
-                            }
-                        }
-                    }
+        "responses": {
+          "201": {
+            "description": "Profile created.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserProfileResponse"
                 },
-                "401": {
-                    "$ref": "#/components/responses/Unauthorized"
-                },
-                "404": {
-                    "$ref": "#/components/responses/NotFound"
-                },
-                "429": {
-                    "$ref": "#/components/responses/TooManyRequests"
-                },
-                "500": {
-                    "$ref": "#/components/responses/InternalError"
+                "example": {
+                  "data": {
+                    "userId": "user_123",
+                    "name": "John Doe",
+                    "email": "john.doe@example.com",
+                    "avatar": "🙂",
+                    "role": "user",
+                    "bio": "",
+                    "dateOfBirth": "2000-01-01",
+                    "joinedAt": "2026-01-15T12:00:00Z"
+                  }
                 }
+              }
+            },
+            "links": {
+              "getOwnProfile": {
+                "operationId": "getOwnProfile",
+                "description": "Read the profile that was just created."
+              }
             }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          }
         }
+      },
+      "get": {
+        "tags": [
+          "Users"
+        ],
+        "operationId": "getOwnProfile",
+        "summary": "Get the signed-in user's profile",
+        "description": "Returns the profile for the Firebase ID token. 401 when the caller is signed out. 404 when the Firebase user has no profile yet.\nFavourites and comments are separate resources and are not embedded here.\n",
+        "security": [
+          {
+            "firebaseBearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Profile retrieved.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserProfileResponse"
+                },
+                "example": {
+                  "data": {
+                    "userId": "user_123",
+                    "name": "John Doe",
+                    "email": "john.doe@example.com",
+                    "avatar": "🙂",
+                    "role": "user",
+                    "bio": "Weeknight cooking.",
+                    "dateOfBirth": "2000-01-01",
+                    "joinedAt": "2026-01-15T12:00:00Z"
+                  }
+                }
+              }
+            },
+            "links": {
+              "updateOwnProfile": {
+                "operationId": "updateOwnProfile",
+                "description": "Update name, bio or avatar."
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "Users"
+        ],
+        "operationId": "updateOwnProfile",
+        "summary": "Update the signed-in user's profile",
+        "description": "Partial update of the caller's profile. Only name, bio and avatar are accepted. Email, role, dateOfBirth, userId and joinedAt are rejected.\nAt least one field is required. The server returns the updated profile.\n",
+        "security": [
+          {
+            "firebaseBearer": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateOwnProfileRequest"
+              },
+              "example": {
+                "name": "John Doe",
+                "bio": "Weeknight cooking.",
+                "avatar": "🧑‍🍳"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Profile updated.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserProfileResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        }
+      }
     },
-    "components": {
-        "schemas": {
-            "CustomerProfile": {
-                "type": "object",
-                "required": [
-                    "userId"
-                ],
-                "properties": {
-                    "userId": {
-                        "type": "string",
-                        "minLength": 1,
-                        "maxLength": 100,
-                        "description": "The ID of the user to get the profile of.",
-                        "example": "user_123"
-                    },
-                    "displayName": {
-                        "type": "string",
-                        "minLength": 1,
-                        "maxLength": 100,
-                        "description": "The display name of the user.",
-                        "example": "John Doe"
-                    },
-                    "email": {
-                        "type": "string",
-                        "format": "email",
-                        "description": "The email address of the user.",
-                        "example": "john.doe@example.com"
-                    },
-                    "photoUrl": {
-                        "type": "string",
-                        "format": "uri",
-                        "description": "The URL of the user's profile picture.",
-                        "example": "https://example.com/profile.jpg"
-                    },
-                    "joinDate": {
-                        "type": "string",
-                        "format": "date-time",
-                        "description": "The date and time the user was created.",
-                        "example": "2021-01-01T00:00:00Z"
-                    },
-                    "favouritedRecipes": {
-                        "type": "array",
-                        "items": {
-                            "type": "string",
-                            "minLength": 1,
-                            "maxLength": 100,
-                            "description": "The ID of the recipe that the user has favourited.",
-                            "example": "recipe_123"
+    "/chefs": {
+      "get": {
+        "tags": [
+          "Chefs"
+        ],
+        "operationId": "listChefs",
+        "summary": "List public chef profiles",
+        "description": "Public operation with no request body. Returns users whose role is creator. Ordered by likes descending, then userId ascending.\nAn empty page is 200 with data as an empty array. Apply no other filters. Invalid query values or unknown query parameters return 400.\n",
+        "security": [
+          {}
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/limit"
+          },
+          {
+            "$ref": "#/components/parameters/cursor"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of chefs.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChefListResponse"
+                },
+                "examples": {
+                  "empty": {
+                    "value": {
+                      "data": [],
+                      "pagination": {
+                        "limit": 20,
+                        "nextCursor": null
+                      }
+                    }
+                  },
+                  "page": {
+                    "value": {
+                      "data": [
+                        {
+                          "userId": "user_123",
+                          "name": "Ada Lovelace",
+                          "avatar": "🧑‍🍳",
+                          "bio": "Weeknight pasta.",
+                          "recipeCount": 4,
+                          "likes": 12
                         }
-                    },
-                    "comments": {
-                        "type": "array",
-                        "items": {
-                            "type": "string",
-                            "minLength": 1,
-                            "maxLength": 100,
-                            "description": "The ID of the comment that the user has made.",
-                            "example": "comment_123"
-                        }
-                    },
-                    "bio":{
-                        "type": "string",
-                        "minLength": 1,
-                        "maxLength": 1000,
-                        "description": "The bio of the user.",
-                        "example": "I'm a software engineer and I love to code."
+                      ],
+                      "pagination": {
+                        "limit": 20,
+                        "nextCursor": null
+                      }
                     }
+                  }
                 }
-            },
-            "CustomerProfileResponse": {
-                "type": "object",
-                "required": [
-                    "data"
-                ],
-                "properties": {
-                    "data": {
-                        "$ref": "#/components/schemas/CustomerProfile"
-                    }                    
-                }
-            },
-            "CustomerProfileUpdate": {
-                "type": "object",
-                "required": [
-                    "userId"
-                ],
-                "properties": {
-                    "userId": {
-                        "type": "string",
-                        "minLength": 1,
-                        "maxLength": 100,
-                        "description": "The ID of the user to update the profile of.",
-                        "example": "user_123"
-                    },
-                    "displayName": {
-                        "type": "string",
-                        "minLength": 1,
-                        "maxLength": 100,
-                        "description": "The display name of the user.",
-                        "example": "John Doe"
-                    },
-                    "photoUrl": {
-                        "type": "string",
-                        "format": "uri",
-                        "description": "The URL of the user's profile picture.",
-                        "example": "https://example.com/profile.jpg"
-                    },
-                    "bio": {
-                        "type": "string",
-                        "minLength": 1,
-                        "maxLength": 1000,
-                        "description": "The bio of the user.",
-                        "example": "I'm a software engineer and I love to code."
-                    }
-                }
-            },
-            "ChefProfile": {
-                "type": "object",
-                "required": [
-                    "userId"
-                ],
-                "properties": {
-                    "userId": {
-                        "type": "string",
-                        "minLength": 1,
-                        "maxLength": 100,
-                        "description": "The ID of the user to get the profile of.",
-                        "example": "user_123"
-                    }
-                }
-            },
-            "ChefProfileResponse": {
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          }
         }
+      }
+    },
+    "/chefs/{userId}": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/userId"
+        }
+      ],
+      "get": {
+        "tags": [
+          "Chefs"
+        ],
+        "operationId": "getChef",
+        "summary": "Get a public chef profile",
+        "description": "Public operation. Returns the profile when that user's role is creator. 404 when the user does not exist or the role is not creator.\nRecipe cards are loaded from GET /recipes?authorId={userId}, not from this body.\n",
+        "security": [
+          {}
+        ],
+        "responses": {
+          "200": {
+            "description": "Chef profile retrieved.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChefResponse"
+                },
+                "example": {
+                  "data": {
+                    "userId": "user_123",
+                    "name": "Ada Lovelace",
+                    "avatar": "🧑‍🍳",
+                    "bio": "Weeknight pasta.",
+                    "recipeCount": 4,
+                    "likes": 12,
+                    "joinedAt": "2026-01-15T12:00:00Z"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        }
+      }
+    },
+    "/users": {
+      "get": {
+        "tags": [
+          "Users"
+        ],
+        "operationId": "listUsers",
+        "summary": "List accounts",
+        "description": "Admin only. Returns every account, including email. Ordered by joinedAt descending.\nOptional role and q combine with AND. An empty page is 200 with data as an empty array. Invalid query values or unknown query parameters return 400. A signed-in caller who is not an admin receives 403.\n",
+        "security": [
+          {
+            "firebaseBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "role",
+            "in": "query",
+            "description": "Keep only accounts with this role.",
+            "schema": {
+              "$ref": "#/components/schemas/Role"
+            },
+            "example": "creator"
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "description": "Case-insensitive substring of name or email. Trimmed; whitespace-only input is invalid.",
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 80
+            },
+            "example": "ada"
+          },
+          {
+            "$ref": "#/components/parameters/limit"
+          },
+          {
+            "$ref": "#/components/parameters/cursor"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of accounts.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminUserListResponse"
+                },
+                "examples": {
+                  "empty": {
+                    "value": {
+                      "data": [],
+                      "pagination": {
+                        "limit": 20,
+                        "nextCursor": null
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Users"
+        ],
+        "operationId": "createUser",
+        "summary": "Create an account",
+        "description": "Admin only. Creates a Firebase account and the matching profile. The server assigns userId and joinedAt, copies email from the body, and sets dateOfBirth to null.\nWhen avatar is omitted, the server uses the default for the role. When bio is omitted, the server stores an empty bio. 409 when that email is already registered. A caller who is not an admin receives 403.\n",
+        "security": [
+          {
+            "firebaseBearer": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateUserRequest"
+              },
+              "example": {
+                "name": "Ada Lovelace",
+                "email": "ada@example.com",
+                "password": "password",
+                "role": "creator",
+                "avatar": "🧑‍🍳",
+                "bio": "Weeknight pasta."
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Account created.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminUserResponse"
+                },
+                "example": {
+                  "data": {
+                    "userId": "user_456",
+                    "name": "Ada Lovelace",
+                    "email": "ada@example.com",
+                    "avatar": "🧑‍🍳",
+                    "role": "creator",
+                    "bio": "Weeknight pasta.",
+                    "dateOfBirth": null,
+                    "joinedAt": "2026-01-15T12:00:00Z",
+                    "recipeCount": 0,
+                    "commentCount": 0
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "409": {
+            "description": "An account with this email already exists.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "about:blank",
+                  "title": "Conflict",
+                  "status": 409,
+                  "detail": "An account with this email already exists.",
+                  "code": "EMAIL_IN_USE"
+                }
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        }
+      }
+    },
+    "/users/{userId}": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/userId"
+        }
+      ],
+      "get": {
+        "tags": [
+          "Users"
+        ],
+        "operationId": "getUser",
+        "summary": "Get an account",
+        "description": "Admin only. Returns the full account, including email and activity counts. 404 when the user does not exist. A caller who is not an admin receives 403.\n",
+        "security": [
+          {
+            "firebaseBearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Account retrieved.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminUserResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "Users"
+        ],
+        "operationId": "updateUser",
+        "summary": "Update an account",
+        "description": "Admin only. Partial update of name, role, avatar and bio. Email and password are rejected; those stay on the Firebase account.\nAt least one field is required. 403 when an admin changes their own role, and when the caller is not an admin. 404 when the user does not exist.\n",
+        "security": [
+          {
+            "firebaseBearer": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateUserRequest"
+              },
+              "example": {
+                "name": "Ada Lovelace",
+                "role": "creator",
+                "avatar": "🧑‍🍳",
+                "bio": "Weeknight pasta."
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Account updated.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminUserResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Users"
+        ],
+        "operationId": "deleteUser",
+        "summary": "Delete an account",
+        "description": "Admin only. Removes the user, their recipes, every vote and comment on those recipes, and their votes and comments on other recipes. Counts on the remaining recipes are adjusted.\n403 when the admin targets their own account, and when the caller is not an admin. 404 when the user does not exist.\n",
+        "security": [
+          {
+            "firebaseBearer": []
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Account deleted."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        }
+      }
     }
+  },
+  "components": {
+    "securitySchemes": {
+      "firebaseBearer": {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "JWT",
+        "description": "Firebase client ID token; backend must verify it. Admin operations also require role admin."
+      }
+    },
+    "parameters": {
+      "userId": {
+        "name": "userId",
+        "in": "path",
+        "required": true,
+        "description": "Opaque user id, not a Firestore document path.",
+        "schema": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "example": "user_123"
+      },
+      "limit": {
+        "name": "limit",
+        "in": "query",
+        "description": "Maximum number of items to return. Default is 20.",
+        "schema": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 50,
+          "default": 20
+        },
+        "example": 20
+      },
+      "cursor": {
+        "name": "cursor",
+        "in": "query",
+        "description": "Opaque continuation token. Keep other query parameters and limit unchanged. Invalid or mismatched tokens return 400.",
+        "schema": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "schemas": {
+      "Role": {
+        "type": "string",
+        "enum": [
+          "user",
+          "creator",
+          "admin"
+        ],
+        "description": "user is a food lover, creator is a chef, admin manages accounts."
+      },
+      "SelfRole": {
+        "type": "string",
+        "enum": [
+          "user",
+          "creator"
+        ],
+        "description": "Role a caller may choose when creating their own profile."
+      },
+      "Avatar": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 2048,
+        "description": "Emoji or an absolute image URL."
+      },
+      "UserProfile": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "userId",
+          "name",
+          "email",
+          "avatar",
+          "role",
+          "bio",
+          "dateOfBirth",
+          "joinedAt"
+        ],
+        "properties": {
+          "userId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100,
+            "readOnly": true,
+            "description": "Taken from the Firebase ID token.",
+            "example": "user_123"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 40,
+            "description": "Display name. Trim before validation; whitespace-only input is invalid.",
+            "example": "John Doe"
+          },
+          "email": {
+            "type": "string",
+            "format": "email",
+            "readOnly": true,
+            "description": "Copied from the Firebase account. Clients cannot change it.",
+            "example": "john.doe@example.com"
+          },
+          "avatar": {
+            "$ref": "#/components/schemas/Avatar"
+          },
+          "role": {
+            "$ref": "#/components/schemas/Role"
+          },
+          "bio": {
+            "type": "string",
+            "maxLength": 200,
+            "description": "Empty string when the user has not written one.",
+            "example": "Weeknight cooking."
+          },
+          "dateOfBirth": {
+            "type": "string",
+            "format": "date",
+            "nullable": true,
+            "description": "Calendar date. Null when an admin created the account without one.",
+            "example": "2000-01-01"
+          },
+          "joinedAt": {
+            "type": "string",
+            "format": "date-time",
+            "readOnly": true,
+            "description": "UTC time the profile was created.",
+            "example": "2026-01-15T12:00:00Z"
+          }
+        }
+      },
+      "UserProfileResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/UserProfile"
+          }
+        }
+      },
+      "CreateOwnProfileRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "name",
+          "role",
+          "dateOfBirth"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 40,
+            "description": "Trim before validation; whitespace-only input is invalid."
+          },
+          "role": {
+            "$ref": "#/components/schemas/SelfRole"
+          },
+          "dateOfBirth": {
+            "type": "string",
+            "format": "date"
+          }
+        }
+      },
+      "UpdateOwnProfileRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "minProperties": 1,
+        "description": "At least one field is required. Email, role, dateOfBirth, userId and joinedAt are not accepted.",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 40,
+            "description": "Trim before validation; whitespace-only input is invalid."
+          },
+          "bio": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "avatar": {
+            "$ref": "#/components/schemas/Avatar"
+          }
+        }
+      },
+      "ChefSummary": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "userId",
+          "name",
+          "avatar",
+          "bio",
+          "recipeCount",
+          "likes"
+        ],
+        "properties": {
+          "userId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100,
+            "readOnly": true,
+            "example": "user_123"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 40,
+            "example": "Ada Lovelace"
+          },
+          "avatar": {
+            "$ref": "#/components/schemas/Avatar"
+          },
+          "bio": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "recipeCount": {
+            "type": "integer",
+            "minimum": 0,
+            "readOnly": true,
+            "description": "Number of recipes this chef has published."
+          },
+          "likes": {
+            "type": "integer",
+            "minimum": 0,
+            "readOnly": true,
+            "description": "Sum of up votes on this chef's recipes."
+          }
+        }
+      },
+      "ChefProfile": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "userId",
+          "name",
+          "avatar",
+          "bio",
+          "recipeCount",
+          "likes",
+          "joinedAt"
+        ],
+        "properties": {
+          "userId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100,
+            "readOnly": true,
+            "example": "user_123"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 40,
+            "example": "Ada Lovelace"
+          },
+          "avatar": {
+            "$ref": "#/components/schemas/Avatar"
+          },
+          "bio": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "recipeCount": {
+            "type": "integer",
+            "minimum": 0,
+            "readOnly": true,
+            "description": "Number of recipes this chef has published."
+          },
+          "likes": {
+            "type": "integer",
+            "minimum": 0,
+            "readOnly": true,
+            "description": "Sum of up votes on this chef's recipes."
+          },
+          "joinedAt": {
+            "type": "string",
+            "format": "date-time",
+            "readOnly": true,
+            "example": "2026-01-15T12:00:00Z"
+          }
+        }
+      },
+      "ChefResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/ChefProfile"
+          }
+        }
+      },
+      "ChefListResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "data",
+          "pagination"
+        ],
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ChefSummary"
+            }
+          },
+          "pagination": {
+            "$ref": "#/components/schemas/Pagination"
+          }
+        }
+      },
+      "AdminUser": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "userId",
+          "name",
+          "email",
+          "avatar",
+          "role",
+          "bio",
+          "dateOfBirth",
+          "joinedAt",
+          "recipeCount",
+          "commentCount"
+        ],
+        "properties": {
+          "userId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100,
+            "readOnly": true,
+            "example": "user_123"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 40,
+            "example": "Ada Lovelace"
+          },
+          "email": {
+            "type": "string",
+            "format": "email",
+            "readOnly": true,
+            "example": "ada@example.com"
+          },
+          "avatar": {
+            "$ref": "#/components/schemas/Avatar"
+          },
+          "role": {
+            "$ref": "#/components/schemas/Role"
+          },
+          "bio": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "dateOfBirth": {
+            "type": "string",
+            "format": "date",
+            "nullable": true,
+            "description": "Null when an admin created the account without one.",
+            "example": null
+          },
+          "joinedAt": {
+            "type": "string",
+            "format": "date-time",
+            "readOnly": true,
+            "example": "2026-01-15T12:00:00Z"
+          },
+          "recipeCount": {
+            "type": "integer",
+            "minimum": 0,
+            "readOnly": true,
+            "description": "Recipes this account has published."
+          },
+          "commentCount": {
+            "type": "integer",
+            "minimum": 0,
+            "readOnly": true,
+            "description": "Comments this account has written."
+          }
+        }
+      },
+      "AdminUserResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/AdminUser"
+          }
+        }
+      },
+      "AdminUserListResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "data",
+          "pagination"
+        ],
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AdminUser"
+            }
+          },
+          "pagination": {
+            "$ref": "#/components/schemas/Pagination"
+          }
+        }
+      },
+      "CreateUserRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "name",
+          "email",
+          "password",
+          "role"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 40,
+            "description": "Trim before validation; whitespace-only input is invalid."
+          },
+          "email": {
+            "type": "string",
+            "format": "email"
+          },
+          "password": {
+            "type": "string",
+            "format": "password",
+            "writeOnly": true,
+            "minLength": 6,
+            "maxLength": 128
+          },
+          "role": {
+            "$ref": "#/components/schemas/Role"
+          },
+          "avatar": {
+            "$ref": "#/components/schemas/Avatar"
+          },
+          "bio": {
+            "type": "string",
+            "maxLength": 200
+          }
+        }
+      },
+      "UpdateUserRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "minProperties": 1,
+        "description": "At least one field is required. Email and password are not accepted.",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 40,
+            "description": "Trim before validation; whitespace-only input is invalid."
+          },
+          "role": {
+            "$ref": "#/components/schemas/Role"
+          },
+          "avatar": {
+            "$ref": "#/components/schemas/Avatar"
+          },
+          "bio": {
+            "type": "string",
+            "maxLength": 200
+          }
+        }
+      },
+      "Pagination": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "limit",
+          "nextCursor"
+        ],
+        "properties": {
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 50
+          },
+          "nextCursor": {
+            "type": "string",
+            "nullable": true,
+            "description": "Opaque token; null means no subsequent page."
+          }
+        }
+      },
+      "Problem": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "type",
+          "title",
+          "status",
+          "detail",
+          "code"
+        ],
+        "properties": {
+          "type": {
+            "type": "string",
+            "example": "about:blank"
+          },
+          "title": {
+            "type": "string",
+            "example": "Bad Request"
+          },
+          "status": {
+            "type": "integer",
+            "minimum": 400,
+            "maximum": 599,
+            "description": "Must match the actual HTTP response status."
+          },
+          "detail": {
+            "type": "string"
+          },
+          "code": {
+            "type": "string",
+            "description": "Stable application error code; clients should not parse detail."
+          },
+          "errors": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "message"
+              ],
+              "properties": {
+                "pointer": {
+                  "type": "string",
+                  "description": "JSON Pointer for a body field, if applicable."
+                },
+                "parameter": {
+                  "type": "string",
+                  "description": "Query or path parameter name, if applicable."
+                },
+                "message": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "responses": {
+      "BadRequest": {
+        "description": "Invalid request data, query parameters or cursor.",
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            },
+            "example": {
+              "type": "about:blank",
+              "title": "Bad Request",
+              "status": 400,
+              "detail": "One or more request fields are invalid.",
+              "code": "VALIDATION_ERROR",
+              "errors": [
+                {
+                  "pointer": "/name",
+                  "message": "Must be a string from 2 to 40 characters."
+                }
+              ]
+            }
+          }
+        }
+      },
+      "Unauthorized": {
+        "description": "Firebase ID token is missing, invalid or expired.",
+        "headers": {
+          "WWW-Authenticate": {
+            "schema": {
+              "type": "string"
+            },
+            "example": "Bearer"
+          }
+        },
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            },
+            "example": {
+              "type": "about:blank",
+              "title": "Unauthorized",
+              "status": 401,
+              "detail": "A valid Firebase ID token is required.",
+              "code": "UNAUTHENTICATED"
+            }
+          }
+        }
+      },
+      "Forbidden": {
+        "description": "Signed in, but the role or the target account does not allow this action.",
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            },
+            "example": {
+              "type": "about:blank",
+              "title": "Forbidden",
+              "status": 403,
+              "detail": "You cannot perform this action.",
+              "code": "FORBIDDEN"
+            }
+          }
+        }
+      },
+      "NotFound": {
+        "description": "The user does not exist, or a public chef lookup did not find a creator.",
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            },
+            "example": {
+              "type": "about:blank",
+              "title": "Not Found",
+              "status": 404,
+              "detail": "User not found.",
+              "code": "USER_NOT_FOUND"
+            }
+          }
+        }
+      },
+      "Conflict": {
+        "description": "This Firebase account already has a profile.",
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            },
+            "example": {
+              "type": "about:blank",
+              "title": "Conflict",
+              "status": 409,
+              "detail": "A profile already exists for this account.",
+              "code": "PROFILE_EXISTS"
+            }
+          }
+        }
+      },
+      "TooManyRequests": {
+        "description": "Request rate limit exceeded.",
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            },
+            "example": {
+              "type": "about:blank",
+              "title": "Too Many Requests",
+              "status": 429,
+              "detail": "Too many requests. Try again later.",
+              "code": "RATE_LIMITED"
+            }
+          }
+        }
+      },
+      "InternalError": {
+        "description": "Unexpected server failure; do not expose internal details.",
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            },
+            "example": {
+              "type": "about:blank",
+              "title": "Internal Server Error",
+              "status": 500,
+              "detail": "An unexpected error occurred.",
+              "code": "INTERNAL_ERROR"
+            }
+          }
+        }
+      }
     }
+  }
 }

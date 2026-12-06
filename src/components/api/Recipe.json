@@ -181,6 +181,17 @@
             "example": 4.5
           },
           {
+            "name": "authorId",
+            "in": "query",
+            "description": "Restrict the page to recipes by this author. Opaque user id, not a Firestore document path. Used by the chef page and the creator dashboard.",
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100
+            },
+            "example": "user_123"
+          },
+          {
             "name": "sort",
             "in": "query",
             "description": "The field to sort the recipes by. Default is rating DESC. Customer can chose between top rated, quckiest, and newest. With newest, compare createdAT,if updatedAt is not null, compare updatedAt, otherwise compare createdAt. The tie breaker between everytie is createdAt.",
@@ -922,6 +933,100 @@
         }
       }
     },
+    "/users/me/comments": {
+      "get": {
+        "tags": [
+          "Recipes"
+        ],
+        "operationId": "getMyComments",
+        "summary": "List the signed-in user's comments",
+        "description": "Returns comments written by the caller, newest first. A comment whose recipe no longer exists is omitted. An empty list is 200 with data as an empty array. Guests will be redirected to the login page.\nInvalid query values or unknown query parameters return 400.\n",
+        "security": [
+          {
+            "firebaseBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "The number of comments to return. Default is 20.",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 50
+            },
+            "example": 20
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "description": "Opaque continuation token. Keep limit unchanged.\nMust work across API instances. Invalid/mismatched tokens return 400.\n",
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Comments retrieved.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProfileCommentListResponse"
+                },
+                "examples": {
+                  "empty": {
+                    "value": {
+                      "data": [],
+                      "pagination": {
+                        "limit": 20,
+                        "nextCursor": null
+                      }
+                    }
+                  },
+                  "page": {
+                    "value": {
+                      "data": [
+                        {
+                          "id": "comment_123",
+                          "recipeId": "recipe_123",
+                          "authorId": "user_123",
+                          "body": "Easy lol",
+                          "createdAt": "2026-01-15T12:00:00Z",
+                          "recipe": {
+                            "id": "recipe_123",
+                            "title": "Tomato Pasta",
+                            "emoji": "🍝"
+                          }
+                        }
+                      ],
+                      "pagination": {
+                        "limit": 20,
+                        "nextCursor": null
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        }
+      }
+    },
     "/users/{userId}/favourites": {
       "parameters": [
         {
@@ -959,6 +1064,99 @@
                 }
               }
             }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        }
+      }
+    },
+    "/users/{userId}/favourites/{recipeId}": {
+      "parameters": [
+        {
+          "name": "userId",
+          "in": "path",
+          "required": true,
+          "description": "This api use for user to save a recipe to their favourites",
+          "schema": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100
+          },
+          "example": "user_123"
+        },
+        {
+          "name": "recipeId",
+          "in": "path",
+          "required": true,
+          "description": "This api use for user to save a recipe to their favourites",
+          "schema": {
+            "type": "string",
+            "minLength": 1
+          },
+          "example": "recipe_123"
+        }
+      ],
+      "post": {
+        "tags": [
+          "Recipes"
+        ],
+        "operationId": "saveRecipeToFavourites",
+        "summary": "Save a recipe to the user's favourites",
+        "description": "Saves a recipe to the user's favourites. Guests will be redirected to the login page.",
+        "security": [
+          {
+            "firebaseBearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Recipe saved to favourites."
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Recipes"
+        ],
+        "operationId": "removeRecipeFromFavourites",
+        "summary": "Remove a recipe from the user's favourites",
+        "description": "Removes a recipe from the user's favourites. Guests will be redirected to the login page.",
+        "security": [
+          {
+            "firebaseBearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Recipe removed from favourites."
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
@@ -1411,6 +1609,109 @@
         "properties": {
           "data": {
             "$ref": "#/components/schemas/Comment"
+          }
+        }
+      },
+      "ProfileComment": {
+        "description": "A Comment plus the recipe it belongs to. recipe.id matches recipeId.",
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "recipeId",
+          "authorId",
+          "body",
+          "createdAt",
+          "recipe"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "readOnly": true
+          },
+          "recipeId": {
+            "type": "string",
+            "minLength": 1,
+            "readOnly": true
+          },
+          "authorId": {
+            "type": "string",
+            "minLength": 1,
+            "readOnly": true,
+            "description": "Taken from the Firebase ID token."
+          },
+          "body": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1000
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "readOnly": true
+          },
+          "recipe": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "title",
+              "emoji"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1,
+                "readOnly": true
+              },
+              "title": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 120
+              },
+              "emoji": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 16,
+                "description": "Icon shown next to the recipe title on the profile comments list."
+              }
+            }
+          }
+        }
+      },
+      "ProfileCommentListResponse": {
+        "type": "object",
+        "required": [
+          "data",
+          "pagination"
+        ],
+        "properties": {
+          "data": {
+            "description": "Comments by the signed-in user. Empty array when there are none.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ProfileComment"
+            }
+          },
+          "pagination": {
+            "type": "object",
+            "required": [
+              "limit",
+              "nextCursor"
+            ],
+            "properties": {
+              "limit": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 50
+              },
+              "nextCursor": {
+                "type": "string",
+                "nullable": true,
+                "description": "Opaque token; null means no subsequent page."
+              }
+            }
           }
         }
       },
