@@ -26,7 +26,7 @@
         "summary": "Browse and filter public recipes",
         "description": "Public operation with no request body. All supplied filter categories\ncombine with AND. Ingredients use ANY matching. Not fuzzy/full-text search.\nSort is based on the filters applied, default is rated DESC. Apply filters before pagination.\nInvalid query values or unknown query parameters return 400.\n",
         "security": [
-          "can be view by anyone"
+          {}
         ],
         "parameters": [
           {
@@ -159,7 +159,7 @@
             "example": "Italian"
           },
           {
-            "ratedUsers": "ratedUsers",
+            "name": "ratedUsers",
             "in": "query",
             "description": "The number of users who have rated the recipe. Default is Any.",
             "schema": {
@@ -170,7 +170,7 @@
             "example": 100
           },
           {
-            "rating": "rating",
+            "name": "rating",
             "in": "query",
             "description": "The rating of the recipe. Score in percentage. Default is Any.",
             "schema": {
@@ -255,7 +255,7 @@
         "description": "This is the function to create a recipe for chef users",
         "security": [
           {
-            "user": "chef"
+            "firebaseBearer": []
           }
         ],
         "requestBody": {
@@ -372,6 +372,9 @@
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
@@ -544,16 +547,16 @@
                   "recipeId": "$request.path.recipeId"
                 }
               },
-              "upvoteRecipe": {
-                "operationId": "upvoteRecipe",
-                "description": "Upvote a recipe. Requires a signed-in user.",
+              "setRecipeVote": {
+                "operationId": "setRecipeVote",
+                "description": "Set the caller's vote to up or down. Requires a signed-in user. Sending the current direction again clears the vote.",
                 "parameters": {
                   "recipeId": "$request.path.recipeId"
                 }
               },
-              "downvoteRecipe": {
-                "operationId": "downvoteRecipe",
-                "description": "Downvote a recipe. Requires a signed-in user.",
+              "clearRecipeVote": {
+                "operationId": "clearRecipeVote",
+                "description": "Clear the caller's vote without toggling. Requires a signed-in user.",
                 "parameters": {
                   "recipeId": "$request.path.recipeId"
                 }
@@ -573,10 +576,8 @@
             "$ref": "#/components/responses/InternalError"
           }
         }
-      }
-    },
-    "/recipes/{recipeId}/edit": {
-      "put": {
+      },
+      "patch": {
         "tags": [
           "Recipes"
         ],
@@ -585,8 +586,7 @@
         "description": "The signed-in user must be the recipe author. The body replaces every editable field. The server keeps id, authorId and createdAt, recalculates totalMinutes and ingredientCount, and sets updatedAt.\n",
         "security": [
           {
-            "firebaseBearer": [],
-            "user": "chef,admin"
+            "firebaseBearer": []
           }
         ],
         "requestBody": {
@@ -616,6 +616,9 @@
           "401": {
             "$ref": "#/components/responses/Unauthorized"
           },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
           "404": {
             "$ref": "#/components/responses/NotFound"
           },
@@ -628,7 +631,7 @@
         }
       }
     },
-    "/recipes/{recipeId}/favourite": {
+    "/users/me/favourites/{recipeId}": {
       "parameters": [
         {
           "name": "recipeId",
@@ -703,7 +706,7 @@
         }
       }
     },
-    "/recipes/{recipeId}/votes/up": {
+    "/recipes/{recipeId}/votes": {
       "parameters": [
         {
           "name": "recipeId",
@@ -721,29 +724,72 @@
         "tags": [
           "Recipes"
         ],
-        "operationId": "upvoteRecipe",
-        "summary": "Upvote a recipe",
-        "description": "Sets the caller's vote to up, stored as 1. Sending up again clears the vote. Guests will be redirected to the login page.",
+        "operationId": "setRecipeVote",
+        "summary": "Set the caller's vote",
+        "description": "Sets the caller's vote. direction up is stored as 1 and direction down is stored as -1. Sending the caller's current direction again clears the vote. Guests will be redirected to the login page.",
         "security": [
           {
             "firebaseBearer": []
           }
         ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VoteRequest"
+              },
+              "examples": {
+                "up": {
+                  "value": {
+                    "direction": "up"
+                  }
+                },
+                "down": {
+                  "value": {
+                    "direction": "down"
+                  }
+                }
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
-            "description": "Vote recorded. Sending the caller's current vote again clears it and returns vote as null.",
+            "description": "Vote recorded. Sending the caller's current direction again clears it and returns vote as null.",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/VoteResult"
                 },
-                "example": {
-                  "ups": 4,
-                  "downs": 1,
-                  "vote": "up"
+                "examples": {
+                  "up": {
+                    "value": {
+                      "ups": 4,
+                      "downs": 1,
+                      "vote": "up"
+                    }
+                  },
+                  "down": {
+                    "value": {
+                      "ups": 3,
+                      "downs": 2,
+                      "vote": "down"
+                    }
+                  },
+                  "cleared": {
+                    "value": {
+                      "ups": 3,
+                      "downs": 1,
+                      "vote": null
+                    }
+                  }
                 }
               }
             }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
@@ -758,49 +804,22 @@
             "$ref": "#/components/responses/InternalError"
           }
         }
-      }
-    },
-    "/recipes/{recipeId}/votes/down": {
-      "parameters": [
-        {
-          "name": "recipeId",
-          "in": "path",
-          "required": true,
-          "description": "Opaque recipe ID, not a Firestore document path.",
-          "schema": {
-            "type": "string",
-            "minLength": 1
-          },
-          "example": "recipe_123"
-        }
-      ],
-      "put": {
+      },
+      "delete": {
         "tags": [
           "Recipes"
         ],
-        "operationId": "downvoteRecipe",
-        "summary": "Downvote a recipe",
-        "description": "Sets the caller's vote to down, stored as -1. Sending down again clears the vote. Guests will be redirected to the login page.",
+        "operationId": "clearRecipeVote",
+        "summary": "Clear the caller's vote",
+        "description": "Removes the caller's vote without toggling. Idempotent: no existing vote still succeeds. Guests will be redirected to the login page.",
         "security": [
           {
             "firebaseBearer": []
           }
         ],
         "responses": {
-          "200": {
-            "description": "Vote recorded. Sending the caller's current vote again clears it and returns vote as null.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/VoteResult"
-                },
-                "example": {
-                  "ups": 3,
-                  "downs": 2,
-                  "vote": "down"
-                }
-              }
-            }
+          "204": {
+            "description": "Vote cleared. No body."
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
@@ -859,17 +878,28 @@
         "responses": {
           "201": {
             "description": "Comment created.",
+            "headers": {
+              "Location": {
+                "description": "URL of the created comment.",
+                "schema": {
+                  "type": "string"
+                },
+                "example": "/api/v1/recipes/recipe_123/comments/comment_123"
+              }
+            },
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Comment"
+                  "$ref": "#/components/schemas/CommentResponse"
                 },
                 "example": {
-                  "id": "comment_123",
-                  "recipeId": "recipe_123",
-                  "authorId": "user_123",
-                  "body": "Easy lol",
-                  "createdAt": "2026-01-15T12:00:00Z"
+                  "data": {
+                    "id": "comment_123",
+                    "recipeId": "recipe_123",
+                    "authorId": "user_123",
+                    "body": "Easy lol",
+                    "createdAt": "2026-01-15T12:00:00Z"
+                  }
                 }
               }
             }
@@ -892,32 +922,33 @@
         }
       }
     },
-    "/recipes/{userId}/favourites": {
+    "/users/{userId}/favourites": {
+      "parameters": [
+        {
+          "name": "userId",
+          "in": "path",
+          "required": true,
+          "description": "User whose favourites are listed. Taken from the path, not a request body.",
+          "schema": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100
+          },
+          "example": "user_123"
+        }
+      ],
       "get": {
         "tags": [
           "Recipes"
         ],
         "operationId": "getFavourites",
         "summary": "Get the favourites of a user",
-        "description": "Gets the favourites of a user. Guests will be redirected to the login page.",
+        "description": "Gets the favourites of a user. An empty list is 200 with data as an empty array. Guests will be redirected to the login page.",
         "security": [
           {
             "firebaseBearer": []
           }
         ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/FavouritesRequest"
-              },
-              "example": {
-                "userId": "user_123"
-              }
-            }
-          }
-        },
         "responses": {
           "200": {
             "description": "Favourites retrieved.",
@@ -1227,6 +1258,27 @@
           }
         }
       },
+      "RecipeDetailResponse": {
+        "type": "object",
+        "required": [
+          "data",
+          "viewer"
+        ],
+        "description": "One recipe plus the caller's viewer state. viewer is null when no valid Firebase ID token is sent.",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/Recipe"
+          },
+          "viewer": {
+            "nullable": true,
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/RecipeViewerState"
+              }
+            ]
+          }
+        }
+      },
       "RecipeViewerState": {
         "type": "object",
         "additionalProperties": false,
@@ -1248,6 +1300,23 @@
               "down"
             ],
             "description": "The caller's vote. Null when they have not voted."
+          }
+        }
+      },
+      "VoteRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "direction"
+        ],
+        "properties": {
+          "direction": {
+            "type": "string",
+            "enum": [
+              "up",
+              "down"
+            ],
+            "description": "up is stored as 1. down is stored as -1. Sending the caller's current direction again clears the vote."
           }
         }
       },
@@ -1334,6 +1403,17 @@
           }
         }
       },
+      "CommentResponse": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/Comment"
+          }
+        }
+      },
       "RecipeListResponse": {
         "type": "object",
         "required": [
@@ -1376,27 +1456,30 @@
         ],
         "properties": {
           "data": {
-            "description": "The list of recipes that the user has favourited. Null if the user has no favourites.",
+            "description": "Recipes this user has favourited. Empty array when there are none.",
             "type": "array",
-            "nullable": true,
             "items": {
               "$ref": "#/components/schemas/Recipe"
             }
-          }
-        }
-      },
-      "FavouritesRequest": {
-        "type": "object",
-        "required": [
-          "userId"
-        ],
-        "properties": {
-          "userId": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 100,
-            "description": "The ID of the user to get the favourites of.",
-            "example": "user_123"    
+          },
+          "pagination": {
+            "type": "object",
+            "required": [
+              "limit",
+              "nextCursor"
+            ],
+            "properties": {
+              "limit": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 50
+              },
+              "nextCursor": {
+                "type": "string",
+                "nullable": true,
+                "description": "Opaque token; null means no subsequent page."
+              }
+            }
           }
         }
       },
@@ -1501,6 +1584,23 @@
               "status": 401,
               "detail": "A valid Firebase ID token is required.",
               "code": "UNAUTHENTICATED"
+            }
+          }
+        }
+      },
+      "Forbidden": {
+        "description": "Signed in, but the role or ownership does not allow this action.",
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            },
+            "example": {
+              "type": "about:blank",
+              "title": "Forbidden",
+              "status": 403,
+              "detail": "You cannot perform this action.",
+              "code": "FORBIDDEN"
             }
           }
         }
