@@ -9,7 +9,7 @@ import VoteButtons from '../components/VoteButtons';
 import { useAuth } from '../context/AuthContext';
 import { useApi } from '../hooks/useApi';
 import * as api from '../services/api';
-import { difficultyBadge, formatDate, formatQty, formatTime } from '../utils/format';
+import { difficultyBadge, formatDate, formatQty, formatTime, ingredientUsesStep } from '../utils/format';
 import * as externalApi from "../services/externalApi.js";
 
 function Stat({ label, value }) {
@@ -23,12 +23,36 @@ function Stat({ label, value }) {
   );
 }
 
-function CookMode({ recipe, show, onHide }) {
+function ingredientsForCookStep(ingredients, stepIndex, factor) {
+  const list = ingredients || [];
+  const hasTags = list.some((ing) => String(ing.step || '').trim());
+  const matched = hasTags
+    ? list.filter((ing) => ingredientUsesStep(ing.step, stepIndex + 1))
+    : list;
+
+  return {
+    hasTags,
+    items: matched.map((ing) => ({
+      name: ing.name,
+      label: [
+        ing.qty !== null && ing.qty !== undefined && ing.qty !== ''
+          ? `${formatQty(Number(ing.qty) * factor)} ${ing.unit || ''}`.trim()
+          : '',
+        ing.name,
+      ]
+        .filter(Boolean)
+        .join(' '),
+    })),
+  };
+}
+
+function CookMode({ recipe, show, onHide, factor = 1 }) {
   const [step, setStep] = useState(0);
   const total = recipe.steps.length;
 
   const last = step === total - 1;
-  
+  const { hasTags, items } = ingredientsForCookStep(recipe.ingredients, step, factor);
+
   return (
     <Modal show={show} onHide={onHide} onEnter={() => setStep(0)} fullscreen>
       <Modal.Header closeButton>
@@ -42,7 +66,23 @@ function CookMode({ recipe, show, onHide }) {
           <p className="text-uppercase fw-semibold text-body-secondary">
             Step {step + 1} of {total}
           </p>
-          <p className='fs-3'>{recipe.steps[step]}</p>
+          <p className="fs-3">{recipe.steps[step]}</p>
+          <div className="mt-4 mx-auto" style={{ maxWidth: '28rem' }}>
+            <p className="text-uppercase fw-semibold text-body-secondary small mb-2">
+              {hasTags ? 'Ingredients for this step' : 'Ingredients'}
+            </p>
+            {items.length ? (
+              <ListGroup variant="flush" className="text-start border rounded-3">
+                {items.map((ing, n) => (
+                  <ListGroup.Item key={`${ing.name}-${n}`} className="fs-5 py-2">
+                    {ing.label}
+                  </ListGroup.Item>
+                ))}
+              </ListGroup>
+            ) : (
+              <p className="text-body-secondary mb-0">No ingredients for this step</p>
+            )}
+          </div>
         </Container>
       </Modal.Body>
       <Modal.Footer className="justify-content-between">
@@ -239,7 +279,7 @@ function RecipeView({ id }) {
         </Col>
       </Row>
 
-      <CookMode recipe={recipe} show={cookMode} onHide={() => setCookMode(false)} />
+      <CookMode recipe={recipe} show={cookMode} onHide={() => setCookMode(false)} factor={factor} />
     </Container>
   );
 }

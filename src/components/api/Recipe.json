@@ -1287,9 +1287,11 @@
           },
           "photoUrl": {
             "type": "string",
+            "format": "uri",
             "minLength": 1,
-            "maxLength": 200,
-            "description": "The URL of the photo of the recipe. Uploaded by the user."
+            "maxLength": 2048,
+            "pattern": "^https?://",
+            "description": "HTTPS (or HTTP) URL of the recipe photo after the client uploads the file to object storage (e.g. Firebase Storage). Do not send a data URI, multipart file, or raw image bytes in the JSON body. Empty string clears the photo when the live API field allows it. The live Spoonful API field name is image."
           },
           "iconChose": {
             "type": "string",

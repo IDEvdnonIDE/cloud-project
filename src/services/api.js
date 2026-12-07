@@ -8,6 +8,7 @@ import {
   query, where, writeBatch, increment, documentId, getCountFromServer,
 } from 'firebase/firestore';
 import { MEAL_TYPES, DIETS, DIFFICULTIES, ROLES } from '../utils/constants';
+import { normalizeIngredientSteps, parseIngredientSteps } from '../utils/format';
 
 /* ----------------------------- Helpers ----------------------------- */
 
@@ -51,10 +52,20 @@ function sanitizeRecipe(data) {
       .map((ing) => ({
         qty: ing.qty === '' || ing.qty === null || ing.qty === undefined ? null : Number(ing.qty),
         unit: (ing.unit || '').trim(),
+        step: normalizeIngredientSteps(ing.step),
         name: ing.name.trim(),
       })),
     steps: data.steps.map((s) => (typeof s === 'string' ? s : s.text || '').trim()).filter(Boolean),
   };
+}
+
+function assertIngredientSteps(ingredients, stepCount) {
+  for (let index = 0; index < ingredients.length; index += 1) {
+    const nums = parseIngredientSteps(ingredients[index].step);
+    if (!nums.length || nums.some((n) => !Number.isInteger(n) || n < 1 || n > stepCount)) {
+      throw new Error(`Ingredient ${index + 1} needs valid step numbers from 1 to ${stepCount}.`);
+    }
+  }
 }
 
 async function idToken(required = false) {
@@ -204,12 +215,14 @@ export async function getFacets() {
 export async function createRecipe(data, user) {
   requireCreator(user);
   const payload = sanitizeRecipe(data);
+  assertIngredientSteps(payload.ingredients, payload.steps.length);
   return recipeApi('', { method: 'POST', body: payload, auth: true });
 }
 
 export async function updateRecipe(id, data, user) {
   requireCreator(user);
   const payload = sanitizeRecipe(data);
+  assertIngredientSteps(payload.ingredients, payload.steps.length);
   return recipeApi(`/${id}`, { method: 'PUT', body: payload, auth: true });
 }
 

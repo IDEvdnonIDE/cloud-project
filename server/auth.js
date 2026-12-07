@@ -7,7 +7,8 @@
  *
  * Project id: FIREBASE_PROJECT_ID or VITE_FIREBASE_PROJECT_ID
  */
-import admin from "firebase-admin";
+import { applicationDefault, cert, getApps, initializeApp } from "firebase-admin/app";
+import { getAuth } from "firebase-admin/auth";
 import { getApps as getClientApps, initializeApp as initClientApp } from "firebase/app";
 import { doc, getDoc, getFirestore } from "firebase/firestore";
 import { sendProblem, unauthorizedError } from "./httpError.js";
@@ -16,22 +17,23 @@ function projectId() {
   return process.env.FIREBASE_PROJECT_ID || process.env.VITE_FIREBASE_PROJECT_ID;
 }
 
-function initAdmin() {
-  if (admin.apps.length) return admin.app();
+export function initAdmin() {
+  const existing = getApps();
+  if (existing.length) return existing[0];
 
   const pid = projectId();
   const json = process.env.FIREBASE_SERVICE_ACCOUNT_JSON;
   if (json) {
     const cred = JSON.parse(json);
-    return admin.initializeApp({
-      credential: admin.credential.cert(cred),
+    return initializeApp({
+      credential: cert(cred),
       projectId: cred.project_id || pid,
     });
   }
 
   // GOOGLE_APPLICATION_CREDENTIALS path is picked up by applicationDefault().
-  return admin.initializeApp({
-    credential: admin.credential.applicationDefault(),
+  return initializeApp({
+    credential: applicationDefault(),
     projectId: pid,
   });
 }
@@ -69,10 +71,11 @@ async function authenticate(req) {
   if (!token) throw unauthorizedError();
   try {
     initAdmin();
-    const decoded = await admin.auth().verifyIdToken(token);
+    const decoded = await getAuth().verifyIdToken(token);
     req.user = await loadUser(decoded.uid);
   } catch (error) {
-    if (error.name === "HttpError") throw error;
+    if (error.name === "HttpError") {console.error(error); throw error;}
+    console.error(error);
     throw unauthorizedError();
   }
 }

@@ -142,6 +142,7 @@ Conventions (aligned with the draft OpenAPI files):
 ```
 
 - Clients **must not** send server-owned fields: `id`, `authorId`, `createdAt`, `updatedAt`, `ups`, `downs`, `commentCount`. The server assigns them (e.g. `authorId` from the Firebase token).
+- Recipe photos: upload the file to object storage first; the JSON body may only carry an `http(s)` URL (live field `image` / draft `photoUrl`). No base64 data URIs or raw bytes in the body.
 - Reject **unknown** input fields and explicit **`null`** unless the field is documented as nullable → `400` with field errors.
 - Prefer flat response objects; avoid deep nesting beyond what the draft schemas already define.
 
