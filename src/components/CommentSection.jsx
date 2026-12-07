@@ -44,7 +44,7 @@ export default function CommentSection({ recipe }) {
   const confirmDelete = async () => {
     setDeleting(true);
     try {
-      await api.deleteComment(toDelete.id, user);
+      await api.deleteComment(toDelete.id, user, recipe.id);
       notify('Comment deleted', 'secondary');
       setToDelete(null);
       reload();

@@ -60,3 +60,23 @@ export function difficultyBadge(difficulty) {
 }
 
 export const uid = (prefix = '') => `${prefix}${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
+
+/** "3, 1, 1" -> [3, 1, 1]; empty/invalid parts become NaN */
+export function parseIngredientSteps(step) {
+  if (step === null || step === undefined || step === '') return [];
+  return String(step)
+    .split(',')
+    .map((part) => part.trim())
+    .filter(Boolean)
+    .map((part) => Number(part));
+}
+
+/** "3, 1, 1" -> "1,3"; drops non-integers and values below 1 */
+export function normalizeIngredientSteps(step) {
+  const nums = [...new Set(parseIngredientSteps(step).filter((n) => Number.isInteger(n) && n >= 1))].sort((a, b) => a - b);
+  return nums.join(',');
+}
+
+export function ingredientUsesStep(step, stepNumber) {
+  return parseIngredientSteps(step).includes(stepNumber);
+}

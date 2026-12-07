@@ -16,7 +16,7 @@ export async function getExternalRecipes(filters) {
 
     //todo delete cors config in vite file and cors in backend
     try {
-        const response = await fetch(`/api/v1/recipes?${params.toString()}`);
+        const response = await fetch(`/api/v1/recipes-external?${params.toString()}`);
 
         if (!response.ok) {
             throw new Error(`External API error: ${response.statusText}`);
@@ -35,7 +35,7 @@ export async function getExternalRecipe(id) {
 
     console.log(externalId)
 
-    const response = await fetch(`/api/v1/recipes/${externalId}`);
+    const response = await fetch(`/api/v1/recipes-external/${externalId}`);
 
     //todo: see how this affect app flow
     if (!response.ok) {

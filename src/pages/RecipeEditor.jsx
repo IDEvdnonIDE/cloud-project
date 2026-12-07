@@ -1,16 +1,16 @@
 import { useEffect, useState } from 'react';
 import { Alert, Button, ButtonGroup, Card, CloseButton, Col, Container, Form, Row, Spinner } from 'react-bootstrap';
 import { Link, useNavigate, useParams } from 'react-router-dom';
+import ConfirmModal from '../components/ConfirmModal';
 import EmptyState from '../components/EmptyState';
 import RecipeCard from '../components/RecipeCard';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { useApi } from '../hooks/useApi';
 import * as api from '../services/api';
+import { MAX_RECIPE_IMAGE_BYTES, uploadRecipeImage } from '../services/recipeImageUpload';
 import { DIETS, DIFFICULTIES, EMOJIS, MEAL_TYPES, UNITS } from '../utils/constants';
-import { uid } from '../utils/format';
-
-const MAX_IMAGE_BYTES = 800 * 1024;
+import { normalizeIngredientSteps, parseIngredientSteps, uid } from '../utils/format';
 
 const newIngredient = () => ({ key: uid('i'), qty: '', unit: '', step: '', name: '' });
 const newStep = (text = '') => ({ key: uid('s'), text });
@@ -47,7 +47,13 @@ function fromRecipe(r) {
     cuisine: r.cuisine,
     mealType: r.mealType,
     tags: r.tags || [],
-    ingredients: r.ingredients.map((x) => ({ key: uid('i'), qty: x.qty ?? '', unit: x.unit || '', name: x.name })),
+    ingredients: r.ingredients.map((x) => ({
+      key: uid('i'),
+      qty: x.qty ?? '',
+      unit: x.unit || '',
+      step: x.step || '',
+      name: x.name,
+    })),
     steps: r.steps.map((s) => newStep(s)),
   };
 }
@@ -63,6 +69,24 @@ function validate(form) {
   if (!(Number(form.servings) >= 1)) errors.servings = 'At least 1 serving.';
   if (!form.ingredients.some((i) => i.name.trim())) errors.ingredients = 'Add at least one ingredient.';
   if (!form.steps.some((s) => s.text.trim())) errors.steps = 'Add at least one step.';
+
+  const stepCount = form.steps.filter((s) => s.text.trim()).length;
+  const ingredientSteps = {};
+  for (const ing of form.ingredients) {
+    if (!ing.name.trim()) continue;
+    const nums = parseIngredientSteps(ing.step);
+    if (!nums.length) {
+      ingredientSteps[ing.key] = 'Add at least one step number (e.g. 1 or 1,3).';
+      continue;
+    }
+    if (nums.some((n) => !Number.isInteger(n) || n < 1 || n > stepCount)) {
+      ingredientSteps[ing.key] = stepCount
+        ? `Use whole numbers from 1 to ${stepCount}.`
+        : 'Add method steps before tagging ingredients.';
+    }
+  }
+  if (Object.keys(ingredientSteps).length) errors.ingredientSteps = ingredientSteps;
+
   return errors;
 }
 
@@ -77,10 +101,15 @@ export default function RecipeEditor({ admin = false }) {
   const backTo = admin ? '/admin?tab=recipes' : '/dashboard';
 
   const [form, setForm] = useState(emptyForm);
+  const [pendingFile, setPendingFile] = useState(null);
+  const [previewUrl, setPreviewUrl] = useState('');
   const [loading, setLoading] = useState(isEdit);
   const [loadError, setLoadError] = useState('');
   const [errors, setErrors] = useState({});
   const [saving, setSaving] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [recipeTitle, setRecipeTitle] = useState('');
 
   useEffect(() => {
     if (!isEdit) return;
@@ -88,11 +117,23 @@ export default function RecipeEditor({ admin = false }) {
       .getRecipe(id)
       .then((r) => {
         if (!admin && r.authorId !== user.id) setLoadError('You can only edit your own recipes.');
-        else setForm(fromRecipe(r));
+        else {
+          const next = fromRecipe(r);
+          setForm(next);
+          setRecipeTitle(r.title);
+          setPendingFile(null);
+          setPreviewUrl(next.image || '');
+        }
       })
       .catch(() => setLoadError('Recipe not found.'))
       .finally(() => setLoading(false));
   }, [id, isEdit, admin, user.id]);
+
+  useEffect(() => {
+    return () => {
+      if (previewUrl && previewUrl.startsWith('blob:')) URL.revokeObjectURL(previewUrl);
+    };
+  }, [previewUrl]);
 
   const set = (field, value) => setForm((f) => ({ ...f, [field]: value }));
   const field = (name) => (e) => set(name, e.target.value);
@@ -118,6 +159,14 @@ export default function RecipeEditor({ admin = false }) {
 
   const toggleTag = (tag) => set('tags', form.tags.includes(tag) ? form.tags.filter((t) => t !== tag) : [...form.tags, tag]);
 
+  const clearPhoto = () => {
+    if (previewUrl && previewUrl.startsWith('blob:')) URL.revokeObjectURL(previewUrl);
+    setPendingFile(null);
+    setPreviewUrl('');
+    set('image', '');
+  };
+
+  // Image
   const onImage = (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -125,17 +174,18 @@ export default function RecipeEditor({ admin = false }) {
       setErrors((er) => ({ ...er, image: 'Please choose an image file.' }));
       return;
     }
-    if (file.size > MAX_IMAGE_BYTES) {
-      setErrors((er) => ({ ...er, image: 'Please choose an image under 800 KB (images are stored in your browser).' }));
+    if (file.size > MAX_RECIPE_IMAGE_BYTES) {
+      setErrors((er) => ({ ...er, image: 'Please choose an image under 800 KB.' }));
       e.target.value = '';
       return;
     }
     setErrors((er) => ({ ...er, image: undefined }));
-    const reader = new FileReader();
-    reader.onload = () => set('image', reader.result);
-    reader.readAsDataURL(file);
+    if (previewUrl && previewUrl.startsWith('blob:')) URL.revokeObjectURL(previewUrl);
+    setPendingFile(file);
+    setPreviewUrl(URL.createObjectURL(file));
   };
 
+  // Submit
   const submit = async (e) => {
     e.preventDefault();
     const found = validate(form);
@@ -147,13 +197,42 @@ export default function RecipeEditor({ admin = false }) {
     }
     setSaving(true);
     try {
-      const payload = { ...form, steps: form.steps.map((s) => s.text) };
+      let imageUrl = form.image || '';
+      if (pendingFile) {
+        imageUrl = await uploadRecipeImage(pendingFile, user.id);
+      }
+      const { authorId: _authorId, ...editable } = form;
+      const payload = {
+        ...editable,
+        image: imageUrl,
+        steps: form.steps.map((s) => s.text),
+        ingredients: form.ingredients.map(({ qty, unit, step, name }) => ({
+          qty,
+          unit,
+          step: normalizeIngredientSteps(step),
+          name,
+        })),
+      };
       const saved = isEdit ? await api.updateRecipe(id, payload, user) : await api.createRecipe(payload, user);
       notify(isEdit ? 'Recipe updated' : 'Recipe published');
       navigate(admin ? backTo : `/recipes/${saved.id}`);
     } catch (err) {
       notify(err.message, 'danger');
       setSaving(false);
+    }
+  };
+
+  const onDelete = async () => {
+    setDeleting(true);
+    try {
+      await api.deleteRecipe(id, user);
+      notify(`Deleted “${recipeTitle || form.title}”`, 'secondary');
+      setConfirmDelete(false);
+      navigate(backTo);
+    } catch (err) {
+      notify(err.message, 'danger');
+    } finally {
+      setDeleting(false);
     }
   };
 
@@ -183,6 +262,7 @@ export default function RecipeEditor({ admin = false }) {
 
   const preview = {
     ...form,
+    image: previewUrl || form.image || '',
     id: 'preview',
     totalTime: (Number(form.prepTime) || 0) + (Number(form.cookTime) || 0),
     ups: 0,
@@ -229,15 +309,21 @@ export default function RecipeEditor({ admin = false }) {
                 <Form.Group className="mb-3" controlId="recipe-image">
                   <Form.Label>Photo (optional)</Form.Label>
                   <Form.Control type="file" accept="image/*" onChange={onImage} isInvalid={!!errors.image} />
+                  <Form.Text muted>Uploaded to Firebase Storage; the recipe API stores only the image URL.</Form.Text>
                   <Form.Control.Feedback type="invalid">{errors.image}</Form.Control.Feedback>
-                  {form.image && (
-                    <Button variant="link" size="sm" className="px-0 text-danger" onClick={() => set('image', '')}>
-                      Remove photo
-                    </Button>
+                  {previewUrl && (
+                    <>
+                      <div className="mt-2 rounded overflow-hidden border" style={{ maxWidth: 240, maxHeight: 160 }}>
+                        <img src={previewUrl} alt="" className="w-100 h-100 object-fit-cover" />
+                      </div>
+                      <Button variant="link" size="sm" className="px-0 text-danger" onClick={clearPhoto}>
+                        Remove photo
+                      </Button>
+                    </>
                   )}
                 </Form.Group>
                 <div>
-                  <Form.Label>{form.image ? 'Icon (used when the photo is removed)' : 'Or pick an icon'}</Form.Label>
+                  <Form.Label>{previewUrl ? 'Icon (used when the photo is removed)' : 'Or pick an icon'}</Form.Label>
                   <div className="d-flex flex-wrap gap-1">
                     {EMOJIS.map((em) => (
                       <Button key={em} size="sm" variant={form.emoji === em ? 'primary' : 'outline-secondary'} className="fs-5 lh-1" onClick={() => set('emoji', em)} aria-label={`Icon ${em}`}>
@@ -328,7 +414,15 @@ export default function RecipeEditor({ admin = false }) {
                       <Form.Control list="unit-options" placeholder="Unit" aria-label={`Unit for ingredient ${n + 1}`} value={ing.unit} onChange={(e) => updateIngredient(ing.key, 'unit', e.target.value)} />
                     </Col>
                     <Col xs={2} md={2}>
-                      <Form.Control type="text" placeholder="Step e.g.1,3" aria-label={`Needed for Step ${n + 1}`} value={ing.step} onChange={(e) => updateIngredient(ing.key, 'step', e.target.value)} />
+                      <Form.Control
+                        type="text"
+                        placeholder="Step e.g.1,3"
+                        aria-label={`Steps for ingredient ${n + 1}`}
+                        value={ing.step}
+                        onChange={(e) => updateIngredient(ing.key, 'step', e.target.value)}
+                        isInvalid={!!errors.ingredientSteps?.[ing.key]}
+                      />
+                      <Form.Control.Feedback type="invalid">{errors.ingredientSteps?.[ing.key]}</Form.Control.Feedback>
                     </Col>
                     <Col>
                       <Form.Control placeholder="Ingredient, e.g. garlic" aria-label={`Name of ingredient ${n + 1}`} value={ing.name} onChange={(e) => updateIngredient(ing.key, 'name', e.target.value)} />
@@ -341,7 +435,9 @@ export default function RecipeEditor({ admin = false }) {
                 <Button variant="outline-primary" size="sm" className="mt-2" onClick={addIngredient}>
                   + Add ingredient
                 </Button>
-                <Form.Text className="d-block mt-2">Leave quantity empty for things like “salt, to taste”.</Form.Text>
+                <Form.Text className="d-block mt-2">
+                  Leave quantity empty for things like “salt, to taste”. Tag each ingredient with the method step numbers it is used in (e.g. 1 or 1,3).
+                </Form.Text>
               </Card.Body>
             </Card>
 
@@ -383,16 +479,31 @@ export default function RecipeEditor({ admin = false }) {
               <RecipeCard recipe={preview} linkable={false} />
             </div>
             <div className="d-grid gap-2 mt-4">
-              <Button type="submit" size="lg" disabled={saving}>
+              <Button type="submit" size="lg" disabled={saving || deleting}>
                 {saving ? 'Saving…' : isEdit ? 'Save changes' : 'Publish recipe'}
               </Button>
               <Button as={Link} to={admin ? backTo : isEdit ? `/recipes/${id}` : '/dashboard'} variant="outline-secondary">
                 Cancel
               </Button>
+              {isEdit && (
+                <Button type="button" variant="outline-danger" disabled={saving || deleting} onClick={() => setConfirmDelete(true)}>
+                  Delete recipe
+                </Button>
+              )}
             </div>
           </Col>
         </Row>
       </Form>
+
+      <ConfirmModal
+        show={confirmDelete}
+        title="Delete recipe?"
+        busy={deleting}
+        onConfirm={onDelete}
+        onHide={() => setConfirmDelete(false)}
+      >
+        “{recipeTitle || form.title}” and all of its votes and comments will be removed permanently.
+      </ConfirmModal>
     </Container>
   );
 }
