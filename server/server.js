@@ -12,7 +12,7 @@ app.use(express.json());
 app.use(healthRoutes)
 
 app.use("/api/v1/recipes-external", recipeRoutes)
-app.use("/api/v1/recipes-internal", recipeInternalRoutes)
+app.use("/api/v1/recipes", recipeInternalRoutes)
 
 // Must come after all routes: unknown paths -> JSON 404, errors -> JSON 400/500.
 app.use(notFoundHandler)

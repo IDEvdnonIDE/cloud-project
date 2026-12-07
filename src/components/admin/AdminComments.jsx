@@ -49,7 +49,7 @@ export default function AdminComments() {
   const confirmDelete = async () => {
     setDeleting(true);
     try {
-      await api.deleteComment(toDelete.id, user);
+      await api.deleteComment(toDelete.id, user, toDelete.recipeId);
       notify('Comment deleted', 'secondary');
       setToDelete(null);
       reload();

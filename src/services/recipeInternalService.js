@@ -2,6 +2,7 @@ import { initializeApp, getApps } from "firebase/app";
 import {
     collection,
     doc,
+    documentId,
     getDoc,
     getDocs,
     getFirestore,
@@ -12,7 +13,7 @@ import {
     writeBatch,
 } from "firebase/firestore";
 import { DIFFICULTIES, MEAL_TYPES } from "../utils/constants.js";
-import { HttpError, unauthorizedError, validationError } from "../../server/httpError.js";
+import { forbiddenError, HttpError, unauthorizedError, validationError } from "../../server/httpError.js";
 
 const QUERY_KEYS = new Set([
     "q", "ingredients", "matchAll", "maxTime", "difficulty", "cuisine",
@@ -316,13 +317,54 @@ function readSteps(steps, errors) {
     return cleaned;
 }
 
-function present(recipe) {
+function isAdmin(user) {
+    return user?.role === "admin";
+}
+
+function isCreator(user) {
+    return user?.role === "creator" || isAdmin(user);
+}
+
+function requireUser(user) {
+    if (!user?.id) throw unauthorizedError();
+    return user.id;
+}
+
+function requireCreator(user) {
+    requireUser(user);
+    if (!isCreator(user)) throw forbiddenError();
+}
+
+function requireRecipeOwner(user, authorId) {
+    requireUser(user);
+    if (authorId !== user.id && !isAdmin(user)) throw forbiddenError();
+}
+
+async function fetchAuthors(uids) {
+    const unique = [...new Set(uids.filter(Boolean))];
+    if (!unique.length) return {};
+    const map = {};
+    const db = firestore();
+    for (let i = 0; i < unique.length; i += 30) {
+        const batch = unique.slice(i, i + 30);
+        const snap = await getDocs(query(collection(db, "users"), where(documentId(), "in", batch)));
+        snap.forEach((d) => {
+            const u = d.data();
+            map[d.id] = { id: d.id, name: u.name, avatar: u.avatar };
+        });
+    }
+    return map;
+}
+
+function present(recipe, authors = {}) {
     const prep = Number(recipe.prepTime) || 0;
     const cook = Number(recipe.cookTime) || 0;
     return {
         ...recipe,
         totalTime: prep + cook,
         score: (recipe.ups || 0) - (recipe.downs || 0),
+        commentCount: recipe.commentCount || 0,
+        author: authors[recipe.authorId] || { id: recipe.authorId, name: "Unknown chef", avatar: "🧑‍🍳" },
     };
 }
 
@@ -330,13 +372,16 @@ export async function listRecipes(queryParams = {}) {
     try {
         const filters = parseQuery(queryParams);
         const snap = await getDocs(recipes());
-        let list = snap.docs.map((d) => present({ id: d.id, ...d.data() }));
+        const raw = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+        const authors = await fetchAuthors(raw.map((r) => r.authorId));
+        let list = raw.map((recipe) => present(recipe, authors));
 
         const tokens = filters.q.toLowerCase().split(/\s+/).filter(Boolean);
         if (tokens.length) {
             list = list.filter((recipe) => {
                 const haystack = [
                     recipe.title, recipe.description, recipe.cuisine, recipe.mealType,
+                    recipe.author?.name,
                     ...(recipe.tags || []),
                     ...(recipe.ingredients || []).map((item) => item.name),
                 ].join(" ").toLowerCase();
@@ -373,18 +418,31 @@ export async function listRecipes(queryParams = {}) {
     }
 }
 
-export async function getRecipe(id) {
+export async function getRecipe(id, user = null) {
     try {
         const snap = await getDoc(doc(firestore(), "recipes", id));
         if (!snap.exists()) throw recipeNotFound();
-        return present({ id: snap.id, ...snap.data() });
+        const recipe = { id: snap.id, ...snap.data() };
+        const authors = await fetchAuthors([recipe.authorId]);
+        const presented = present(recipe, authors);
+
+        if (user?.id) {
+            const voteSnap = await getDoc(doc(firestore(), "votes", `${id}_${user.id}`));
+            presented.viewer = {
+                vote: voteSnap.exists() ? voteLabel(voteSnap.data().value) : null,
+            };
+        } else {
+            presented.viewer = null;
+        }
+        return presented;
     } catch (error) {
         rethrow(error);
     }
 }
 
-export async function createRecipe(data) {
+export async function createRecipe(data, user) {
     try {
+        requireCreator(user);
         const fields = readRecipeFields(data);
         const id = `r${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
         const recipe = {
@@ -395,25 +453,29 @@ export async function createRecipe(data) {
             cookTime: fields.cookTime ?? 0,
             servings: fields.servings ?? 1,
             tags: fields.tags || [],
+            authorId: user.id,
             createdAt: new Date().toISOString(),
             ups: 0,
             downs: 0,
             commentCount: 0,
         };
         await setDoc(doc(firestore(), "recipes", id), recipe);
-        return present({ id, ...recipe });
+        const authors = await fetchAuthors([user.id]);
+        return present({ id, ...recipe }, authors);
     } catch (error) {
         rethrow(error);
     }
 }
 
-export async function updateRecipe(id, data) {
+export async function updateRecipe(id, data, user) {
     try {
+        requireUser(user);
         const fields = readRecipeFields(data);
         const ref = doc(firestore(), "recipes", id);
         const snap = await getDoc(ref);
         if (!snap.exists()) throw recipeNotFound();
         const existing = snap.data();
+        requireRecipeOwner(user, existing.authorId);
         const recipe = {
             ...fields,
             emoji: fields.emoji || "🍽️",
@@ -430,18 +492,21 @@ export async function updateRecipe(id, data) {
             updatedAt: new Date().toISOString(),
         };
         await setDoc(ref, recipe);
-        return present({ id, ...recipe });
+        const authors = await fetchAuthors([recipe.authorId]);
+        return present({ id, ...recipe }, authors);
     } catch (error) {
         rethrow(error);
     }
 }
 
-export async function deleteRecipe(id) {
+export async function deleteRecipe(id, user) {
     try {
+        requireUser(user);
         const db = firestore();
         const ref = doc(db, "recipes", id);
         const snap = await getDoc(ref);
         if (!snap.exists()) throw recipeNotFound();
+        requireRecipeOwner(user, snap.data().authorId);
 
         const batch = writeBatch(db);
         const votes = await getDocs(query(collection(db, "votes"), where("recipeId", "==", id)));
@@ -453,11 +518,6 @@ export async function deleteRecipe(id) {
     } catch (error) {
         rethrow(error);
     }
-}
-
-function requireUser(user) {
-    if (!user?.id) throw unauthorizedError();
-    return user.id;
 }
 
 function readVoteDirection(vote) {
@@ -616,13 +676,82 @@ export async function comment(id, comment, user) {
         batch.update(recipeRef, { commentCount: increment(1) });
         await batch.commit();
 
+        const authors = await fetchAuthors([userId]);
         return {
             id: commentId,
             recipeId: id,
             authorId: userId,
+            userId,
             body,
             createdAt: created.createdAt,
+            author: authors[userId] || { id: userId, name: "Deleted user", avatar: "👤" },
         };
+    } catch (error) {
+        rethrow(error);
+    }
+}
+
+export async function listComments(recipeId) {
+    try {
+        const recipeSnap = await getDoc(doc(firestore(), "recipes", recipeId));
+        if (!recipeSnap.exists()) throw recipeNotFound();
+
+        const snap = await getDocs(query(collection(firestore(), "comments"), where("recipeId", "==", recipeId)));
+        const comments = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+        comments.sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+
+        const authors = await fetchAuthors(comments.map((c) => c.userId));
+        return comments.map((c) => ({
+            id: c.id,
+            recipeId: c.recipeId,
+            authorId: c.userId,
+            userId: c.userId,
+            body: c.body,
+            createdAt: c.createdAt,
+            author: authors[c.userId] || { id: c.userId, name: "Deleted user", avatar: "👤" },
+        }));
+    } catch (error) {
+        rethrow(error);
+    }
+}
+
+export async function deleteComment(recipeId, commentId, user) {
+    try {
+        requireUser(user);
+        const db = firestore();
+        const commentRef = doc(db, "comments", commentId);
+        const commentSnap = await getDoc(commentRef);
+        if (!commentSnap.exists()) {
+            throw new HttpError({
+                status: 404,
+                title: "Not Found",
+                detail: "Comment not found.",
+                code: "COMMENT_NOT_FOUND",
+            });
+        }
+
+        const existing = commentSnap.data();
+        if (existing.recipeId !== recipeId) {
+            throw new HttpError({
+                status: 404,
+                title: "Not Found",
+                detail: "Comment not found.",
+                code: "COMMENT_NOT_FOUND",
+            });
+        }
+
+        const recipeRef = doc(db, "recipes", recipeId);
+        const recipeSnap = await getDoc(recipeRef);
+        const recipe = recipeSnap.exists() ? recipeSnap.data() : null;
+        const allowed = existing.userId === user.id || recipe?.authorId === user.id || isAdmin(user);
+        if (!allowed) throw forbiddenError();
+
+        const batch = writeBatch(db);
+        batch.delete(commentRef);
+        if (recipeSnap.exists()) {
+            batch.update(recipeRef, { commentCount: increment(-1) });
+        }
+        await batch.commit();
     } catch (error) {
         rethrow(error);
     }

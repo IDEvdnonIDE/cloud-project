@@ -1,7 +1,6 @@
-// Firestore-backed API for Spoonful.
-// Function signatures match the old localStorage mock so components
-// that `import * as api` keep working without changes.
-import app, { db } from './firebase';
+// Spoonful client API. Recipe CRUD / votes / comments go through the Express
+// REST API; favourites, users, facets, chefs and admin still use Firestore.
+import app, { auth, db } from './firebase';
 import { getApps, initializeApp } from 'firebase/app';
 import { createUserWithEmailAndPassword, getAuth, signOut } from 'firebase/auth';
 import {
@@ -12,6 +11,7 @@ import { MEAL_TYPES, DIETS, DIFFICULTIES, ROLES } from '../utils/constants';
 
 /* ----------------------------- Helpers ----------------------------- */
 
+const RECIPES_API = '/api/v1/recipes';
 const recipesCol = collection(db, 'recipes');
 const votesCol   = collection(db, 'votes');
 const commentsCol = collection(db, 'comments');
@@ -53,8 +53,70 @@ function sanitizeRecipe(data) {
         unit: (ing.unit || '').trim(),
         name: ing.name.trim(),
       })),
-    steps: data.steps.map((s) => s.trim()).filter(Boolean),
+    steps: data.steps.map((s) => (typeof s === 'string' ? s : s.text || '').trim()).filter(Boolean),
   };
+}
+
+async function idToken(required = false) {
+  const token = await auth.currentUser?.getIdToken();
+  if (required && !token) throw new Error('Please log in first.');
+  return token || null;
+}
+
+async function recipeApi(path, { method = 'GET', body, auth: needsAuth = false } = {}) {
+  const headers = {};
+  const token = await idToken(needsAuth);
+  if (token) headers.Authorization = `Bearer ${token}`;
+  if (body !== undefined) headers['Content-Type'] = 'application/json';
+
+  const response = await fetch(`${RECIPES_API}${path}`, {
+    method,
+    headers,
+    body: body !== undefined ? JSON.stringify(body) : undefined,
+  });
+
+  if (response.status === 204) return null;
+
+  const payload = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    throw new Error(payload.detail || payload.error || `Request failed (${response.status})`);
+  }
+  return payload.data !== undefined ? payload.data : payload;
+}
+
+function myVoteFromDirection(vote) {
+  if (vote === 'up') return 1;
+  if (vote === 'down') return -1;
+  return 0;
+}
+
+function buildListQuery(filters = {}) {
+  const params = new URLSearchParams();
+  const {
+    q = '',
+    ingredients = [],
+    matchAll = false,
+    maxTime = 0,
+    difficulty = '',
+    cuisine = '',
+    mealType = '',
+    diets = [],
+    authorId = '',
+    sort = 'top',
+  } = filters;
+
+  if (q) params.set('q', q);
+  if (ingredients.length) params.set('ingredients', ingredients.join(','));
+  if (matchAll) params.set('matchAll', 'true');
+  if (maxTime) params.set('maxTime', String(maxTime));
+  if (difficulty) params.set('difficulty', difficulty);
+  if (cuisine) params.set('cuisine', cuisine);
+  if (mealType) params.set('mealType', mealType);
+  if (diets.length) params.set('diets', diets.join(','));
+  if (authorId) params.set('authorId', authorId);
+  if (sort && sort !== 'match') params.set('sort', sort);
+  else if (sort === 'match') params.set('sort', 'top');
+  return params;
 }
 
 /**
@@ -94,70 +156,28 @@ function enrich(recipe, authors) {
 /* ----------------------------- Recipes ----------------------------- */
 
 export async function getRecipes(filters = {}) {
-  const {
-    q = '',
-    ingredients = [],
-    matchAll = false,
-    maxTime = 0,
-    difficulty = '',
-    cuisine = '',
-    mealType = '',
-    diets = [],
-    authorId = '',
-    sort = 'top',
-  } = filters;
+  const params = buildListQuery(filters);
+  const list = await recipeApi(`?${params.toString()}`);
+  const recipes = Array.isArray(list) ? list : [];
 
-  // Fetch all recipes then filter client-side (dataset is small)
-  const snap = await getDocs(recipesCol);
-  const raw = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
-  const authors = await fetchAuthors(raw.map((r) => r.authorId));
-  let list = raw.map((r) => enrich(r, authors));
-
-  if (authorId) list = list.filter((r) => r.authorId === authorId);
-
-  const tokens = q.toLowerCase().split(/\s+/).filter(Boolean);
-  if (tokens.length) {
-    list = list.filter((r) => {
-      const haystack = [r.title, r.description, r.cuisine, r.mealType, r.author.name, ...(r.tags || []), ...r.ingredients.map((x) => x.name)]
-        .join(' ')
-        .toLowerCase();
-      return tokens.every((t) => haystack.includes(t));
+  // Client-side match metadata for ingredient search (server filters but does not score matches).
+  if (filters.ingredients?.length) {
+    const wanted = filters.ingredients.map((x) => x.toLowerCase());
+    const withMatch = recipes.map((r) => {
+      const names = (r.ingredients || []).map((x) => x.name.toLowerCase());
+      const matched = wanted.filter((w) => names.some((n) => n.includes(w))).length;
+      return { ...r, matched, matchTotal: wanted.length };
     });
+    if (filters.sort === 'match') {
+      withMatch.sort((a, b) => (b.matched || 0) - (a.matched || 0) || b.score - a.score);
+    }
+    return withMatch;
   }
-
-  if (ingredients.length) {
-    const wanted = ingredients.map((x) => x.toLowerCase());
-    list = list
-      .map((r) => {
-        const names = r.ingredients.map((x) => x.name.toLowerCase());
-        const matched = wanted.filter((w) => names.some((n) => n.includes(w))).length;
-        return { ...r, matched, matchTotal: wanted.length };
-      })
-      .filter((r) => (matchAll ? r.matched === r.matchTotal : r.matched > 0));
-  }
-
-  if (maxTime) list = list.filter((r) => r.totalTime <= maxTime);
-  if (difficulty) list = list.filter((r) => r.difficulty === difficulty);
-  if (cuisine) list = list.filter((r) => r.cuisine.toLowerCase() === cuisine.toLowerCase());
-  if (mealType) list = list.filter((r) => r.mealType === mealType);
-  if (diets.length) list = list.filter((r) => diets.every((d) => (r.tags || []).includes(d)));
-
-  const sorters = {
-    top: (a, b) => b.score - a.score || b.ups - a.ups,
-    new: (a, b) => new Date(b.createdAt) - new Date(a.createdAt),
-    quick: (a, b) => a.totalTime - b.totalTime,
-    match: (a, b) => (b.matched || 0) - (a.matched || 0) || b.score - a.score,
-  };
-  list.sort(sorters[sort] || sorters.top);
-  return list;
+  return recipes;
 }
 
 export async function getRecipe(id) {
-  const snap = await getDoc(doc(db, 'recipes', id));
-  if (!snap.exists()) throw new Error('Recipe not found');
-  const recipe = { id: snap.id, ...snap.data() };
-  const authors = await fetchAuthors([recipe.authorId]);
-  return enrich(recipe, authors);
+  return recipeApi(`/${id}`, { auth: false });
 }
 
 export async function getRecipesByIds(ids = []) {
@@ -183,124 +203,54 @@ export async function getFacets() {
 
 export async function createRecipe(data, user) {
   requireCreator(user);
-  const id = `r${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
-  const recipe = {
-    ...sanitizeRecipe(data),
-    authorId: isAdmin(user) && data.authorId ? data.authorId : user.id,
-    createdAt: new Date().toISOString(),
-    ups: 0,
-    downs: 0,
-    commentCount: 0,
-  };
-  await setDoc(doc(db, 'recipes', id), recipe);
-  return { id, ...recipe };
+  const payload = sanitizeRecipe(data);
+  return recipeApi('', { method: 'POST', body: payload, auth: true });
 }
 
 export async function updateRecipe(id, data, user) {
   requireCreator(user);
-  const snap = await getDoc(doc(db, 'recipes', id));
-  if (!snap.exists()) throw new Error('Recipe not found');
-  const existing = snap.data();
-  if (existing.authorId !== user.id && !isAdmin(user)) throw new Error('You can only edit your own recipes.');
-  const updated = { ...sanitizeRecipe(data), updatedAt: new Date().toISOString() };
-  if (isAdmin(user) && data.authorId) updated.authorId = data.authorId;
-  await setDoc(doc(db, 'recipes', id), updated, { merge: true });
-  return { id, ...existing, ...updated };
+  const payload = sanitizeRecipe(data);
+  return recipeApi(`/${id}`, { method: 'PUT', body: payload, auth: true });
 }
 
 export async function deleteRecipe(id, user) {
   requireCreator(user);
-  const snap = await getDoc(doc(db, 'recipes', id));
-  if (!snap.exists()) throw new Error('Recipe not found');
-  if (snap.data().authorId !== user.id && !isAdmin(user)) throw new Error('You can only delete your own recipes.');
-
-  const batch = writeBatch(db);
-
-  // Cascade: remove all votes and comments for this recipe
-  const votesSnap = await getDocs(query(votesCol, where('recipeId', '==', id)));
-  votesSnap.forEach((d) => batch.delete(d.ref));
-
-  const commentsSnap = await getDocs(query(commentsCol, where('recipeId', '==', id)));
-  commentsSnap.forEach((d) => batch.delete(d.ref));
-
-  batch.delete(doc(db, 'recipes', id));
-  await batch.commit();
+  await recipeApi(`/${id}`, { method: 'DELETE', auth: true });
 }
 
 /* ------------------------------ Votes ------------------------------ */
 
-/**
- * Each vote is a document in the `votes` collection with ID `{recipeId}_{userId}`
- * and fields { recipeId, userId, value }.
- * Aggregate counts (ups, downs) are denormalized on the recipe document and
- * updated atomically via writeBatch + increment.
- */
-
 export async function getVoteSummary(recipeId, userId) {
-  const recipeSnap = await getDoc(doc(db, 'recipes', recipeId));
-  const data = recipeSnap.exists() ? recipeSnap.data() : {};
-  let myVote = 0;
-  if (userId) {
-    const voteSnap = await getDoc(doc(db, 'votes', `${recipeId}_${userId}`));
-    myVote = voteSnap.exists() ? voteSnap.data().value : 0;
-  }
-  return { ups: data.ups || 0, downs: data.downs || 0, myVote };
+  const recipe = await recipeApi(`/${recipeId}`, { auth: Boolean(userId) });
+  return {
+    ups: recipe.ups || 0,
+    downs: recipe.downs || 0,
+    myVote: myVoteFromDirection(recipe.viewer?.vote),
+  };
 }
 
 /** value: 1 (good) or -1 (bad). Voting the same way twice removes the vote. */
 export async function vote(recipeId, userId, value) {
   if (!userId) throw new Error('Please log in to vote.');
-
-  const voteRef = doc(db, 'votes', `${recipeId}_${userId}`);
-  const recipeRef = doc(db, 'recipes', recipeId);
-  const voteSnap = await getDoc(voteRef);
-
-  const batch = writeBatch(db);
-
-  if (voteSnap.exists()) {
-    const oldValue = voteSnap.data().value;
-    if (oldValue === value) {
-      // Same vote again → toggle off
-      batch.delete(voteRef);
-      batch.update(recipeRef, { [oldValue === 1 ? 'ups' : 'downs']: increment(-1) });
-    } else {
-      // Switching direction (up↔down)
-      batch.set(voteRef, { recipeId, userId, value });
-      batch.update(recipeRef, {
-        [oldValue === 1 ? 'ups' : 'downs']: increment(-1),
-        [value === 1 ? 'ups' : 'downs']: increment(1),
-      });
-    }
-  } else {
-    // New vote
-    batch.set(voteRef, { recipeId, userId, value });
-    batch.update(recipeRef, { [value === 1 ? 'ups' : 'downs']: increment(1) });
-  }
-
-  await batch.commit();
-
-  // Read back updated state
-  const updatedRecipe = await getDoc(recipeRef);
-  const rd = updatedRecipe.data();
-  const updatedVote = await getDoc(voteRef);
+  const result = await recipeApi(`/${recipeId}/votes`, {
+    method: 'PUT',
+    body: { direction: value === 1 ? 'up' : 'down' },
+    auth: true,
+  });
   return {
-    ups: rd.ups || 0,
-    downs: rd.downs || 0,
-    myVote: updatedVote.exists() ? updatedVote.data().value : 0,
+    ups: result.ups || 0,
+    downs: result.downs || 0,
+    myVote: myVoteFromDirection(result.vote),
   };
 }
 
 /* ----------------------------- Comments ---------------------------- */
 
 export async function getComments(recipeId) {
-  const snap = await getDocs(query(commentsCol, where('recipeId', '==', recipeId)));
-  const comments = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
-  comments.sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
-
-  const authors = await fetchAuthors(comments.map((c) => c.userId));
-  return comments.map((c) => ({
+  const comments = await recipeApi(`/${recipeId}/comments`);
+  return (comments || []).map((c) => ({
     ...c,
-    author: authors[c.userId] || { id: c.userId, name: 'Deleted user', avatar: '👤' },
+    userId: c.userId || c.authorId,
   }));
 }
 
@@ -331,35 +281,21 @@ export async function addComment(recipeId, user, body) {
   const text = body.trim();
   if (!text) throw new Error('Comment cannot be empty.');
   if (text.length > 1000) throw new Error('Comments are limited to 1000 characters.');
-
-  const id = `c${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
-  const comment = { recipeId, userId: user.id, body: text, createdAt: new Date().toISOString() };
-
-  const batch = writeBatch(db);
-  batch.set(doc(db, 'comments', id), comment);
-  batch.update(doc(db, 'recipes', recipeId), { commentCount: increment(1) });
-  await batch.commit();
-
-  return { id, ...comment };
+  const created = await recipeApi(`/${recipeId}/comments`, {
+    method: 'POST',
+    body: { body: text },
+    auth: true,
+  });
+  return {
+    ...created,
+    userId: created.userId || created.authorId,
+  };
 }
 
-export async function deleteComment(commentId, user) {
+export async function deleteComment(commentId, user, recipeId) {
   requireUser(user);
-  const snap = await getDoc(doc(db, 'comments', commentId));
-  if (!snap.exists()) throw new Error('Comment not found');
-  const comment = snap.data();
-
-  const recipeSnap = await getDoc(doc(db, 'recipes', comment.recipeId));
-  const recipe = recipeSnap.exists() ? recipeSnap.data() : null;
-  const allowed = comment.userId === user.id || recipe?.authorId === user.id || isAdmin(user);
-  if (!allowed) throw new Error('You cannot delete this comment.');
-
-  const batch = writeBatch(db);
-  batch.delete(doc(db, 'comments', commentId));
-  if (recipeSnap.exists()) {
-    batch.update(doc(db, 'recipes', comment.recipeId), { commentCount: increment(-1) });
-  }
-  await batch.commit();
+  if (!recipeId) throw new Error('Recipe id is required to delete a comment.');
+  await recipeApi(`/${recipeId}/comments/${commentId}`, { method: 'DELETE', auth: true });
 }
 
 /* ------------------------------ Users ------------------------------ */
