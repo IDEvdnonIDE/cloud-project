@@ -16,6 +16,7 @@
  */
 import os from 'node:os';
 import express from 'express';
+import { HttpError, sendProblem } from './httpError.js';
 
 // In Kubernetes this is the pod name, in Docker the container id.
 const HOSTNAME = os.hostname();
@@ -71,6 +72,9 @@ export function notFoundHandler(req, res) {
 // Express recognises error handlers by their 4 arguments, so `next` must stay.
 // eslint-disable-next-line no-unused-vars
 export function errorHandler(err, req, res, next) {
+  if (err instanceof HttpError) {
+    return sendProblem(res, err);
+  }
   if (err.type === 'entity.parse.failed') {
     return res.status(400).json({ error: 'Invalid JSON body' });
   }

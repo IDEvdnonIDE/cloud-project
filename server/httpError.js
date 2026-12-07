@@ -23,6 +23,14 @@ export class HttpError extends Error {
       ...(errors ? { errors } : {}),
     });
     }
+    export function noContentError() {
+        return new HttpError({
+            status: 204,
+            title: 'No Content',
+            detail: 'No content founded',
+            code: 'NO_CONTENT'
+        });
+    }
     export function validationError(errors) {
         return new HttpError({
             status: 400,

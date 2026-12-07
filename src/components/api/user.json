@@ -214,21 +214,13 @@
         ],
         "operationId": "listChefs",
         "summary": "List public chef profiles",
-        "description": "Public operation with no request body. Returns users whose role is creator. Ordered by likes descending, then userId ascending.\nAn empty page is 200 with data as an empty array. Apply no other filters. Invalid query values or unknown query parameters return 400.\n",
+        "description": "Public operation with no request body. Returns users whose role is creator. Ordered by likes descending, then userId ascending.\nAn empty list is 200 with data as an empty array. Apply no other filters. Invalid query values or unknown query parameters return 400.\n",
         "security": [
           {}
         ],
-        "parameters": [
-          {
-            "$ref": "#/components/parameters/limit"
-          },
-          {
-            "$ref": "#/components/parameters/cursor"
-          }
-        ],
         "responses": {
           "200": {
-            "description": "A page of chefs.",
+            "description": "Chefs retrieved.",
             "content": {
               "application/json": {
                 "schema": {
@@ -237,11 +229,7 @@
                 "examples": {
                   "empty": {
                     "value": {
-                      "data": [],
-                      "pagination": {
-                        "limit": 20,
-                        "nextCursor": null
-                      }
+                      "data": []
                     }
                   },
                   "page": {
@@ -255,11 +243,7 @@
                           "recipeCount": 4,
                           "likes": 12
                         }
-                      ],
-                      "pagination": {
-                        "limit": 20,
-                        "nextCursor": null
-                      }
+                      ]
                     }
                   }
                 }
@@ -364,17 +348,11 @@
               "maxLength": 80
             },
             "example": "ada"
-          },
-          {
-            "$ref": "#/components/parameters/limit"
-          },
-          {
-            "$ref": "#/components/parameters/cursor"
           }
         ],
         "responses": {
           "200": {
-            "description": "A page of accounts.",
+            "description": "Accounts retrieved.",
             "content": {
               "application/json": {
                 "schema": {
@@ -383,11 +361,7 @@
                 "examples": {
                   "empty": {
                     "value": {
-                      "data": [],
-                      "pagination": {
-                        "limit": 20,
-                        "nextCursor": null
-                      }
+                      "data": []
                     }
                   }
                 }
@@ -662,27 +636,6 @@
           "maxLength": 100
         },
         "example": "user_123"
-      },
-      "limit": {
-        "name": "limit",
-        "in": "query",
-        "description": "Maximum number of items to return. Default is 20.",
-        "schema": {
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 50,
-          "default": 20
-        },
-        "example": 20
-      },
-      "cursor": {
-        "name": "cursor",
-        "in": "query",
-        "description": "Opaque continuation token. Keep other query parameters and limit unchanged. Invalid or mismatched tokens return 400.",
-        "schema": {
-          "type": "string",
-          "minLength": 1
-        }
       }
     },
     "schemas": {
@@ -945,8 +898,7 @@
         "type": "object",
         "additionalProperties": false,
         "required": [
-          "data",
-          "pagination"
+          "data"
         ],
         "properties": {
           "data": {
@@ -954,9 +906,6 @@
             "items": {
               "$ref": "#/components/schemas/ChefSummary"
             }
-          },
-          "pagination": {
-            "$ref": "#/components/schemas/Pagination"
           }
         }
       },
@@ -1048,8 +997,7 @@
         "type": "object",
         "additionalProperties": false,
         "required": [
-          "data",
-          "pagination"
+          "data"
         ],
         "properties": {
           "data": {
@@ -1057,9 +1005,6 @@
             "items": {
               "$ref": "#/components/schemas/AdminUser"
             }
-          },
-          "pagination": {
-            "$ref": "#/components/schemas/Pagination"
           }
         }
       },
@@ -1126,26 +1071,6 @@
           }
         }
       },
-      "Pagination": {
-        "type": "object",
-        "additionalProperties": false,
-        "required": [
-          "limit",
-          "nextCursor"
-        ],
-        "properties": {
-          "limit": {
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 50
-          },
-          "nextCursor": {
-            "type": "string",
-            "nullable": true,
-            "description": "Opaque token; null means no subsequent page."
-          }
-        }
-      },
       "Problem": {
         "type": "object",
         "additionalProperties": false,
@@ -1206,7 +1131,7 @@
     },
     "responses": {
       "BadRequest": {
-        "description": "Invalid request data, query parameters or cursor.",
+        "description": "Invalid request data or query parameters.",
         "content": {
           "application/problem+json": {
             "schema": {

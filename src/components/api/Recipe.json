@@ -24,7 +24,7 @@
         ],
         "operationId": "listAllRecipes",
         "summary": "Browse and filter public recipes",
-        "description": "Public operation with no request body. All supplied filter categories\ncombine with AND. Ingredients use ANY matching. Not fuzzy/full-text search.\nSort is based on the filters applied, default is rated DESC. Apply filters before pagination.\nInvalid query values or unknown query parameters return 400.\n",
+        "description": "Public operation with no request body. All supplied filter categories\ncombine with AND. Ingredients use ANY matching. Not fuzzy/full-text search.\nSort is based on the filters applied, default is rated DESC.\nInvalid query values or unknown query parameters return 400.\n",
         "security": [
           {}
         ],
@@ -205,31 +205,11 @@
               ]
             },
             "example": "rating DESC"
-          },
-          {
-            "name": "limit",
-            "in": "query",
-            "description": "The number of recipes to return. Default is 20.",
-            "schema": {
-              "type": "integer",
-              "minimum": 1,
-              "maximum": 50
-            },
-            "example": 20
-          },
-          {
-            "name": "cursor",
-            "in": "query",
-            "description": "Opaque continuation token. Keep filters and limit unchanged.\nMust work across API instances. Invalid/mismatched tokens return 400.\n",
-            "schema": {
-              "type": "string",
-              "minLength": 1
-            }
           }
         ],
         "responses": {
           "200": {
-            "description": "A page of matching recipes; an empty page is not a 404.",
+            "description": "Matching recipes; an empty list is not a 404.",
             "content": {
               "application/json": {
                 "schema": {
@@ -238,11 +218,7 @@
                 "examples": {
                   "empty": {
                     "value": {
-                      "data": [],
-                      "pagination": {
-                        "limit": 20,
-                        "nextCursor": "last item's id"
-                      }
+                      "data": []
                     }
                   }
                 }
@@ -588,12 +564,12 @@
           }
         }
       },
-      "patch": {
+      "put": {
         "tags": [
           "Recipes"
         ],
-        "operationId": "editRecipe",
-        "summary": "Update a published recipe",
+        "operationId": "updateRecipe",
+        "summary": "Replace a published recipe",
         "description": "The signed-in user must be the recipe author. The body replaces every editable field. The server keeps id, authorId and createdAt, recalculates totalMinutes and ingredientCount, and sets updatedAt.\n",
         "security": [
           {
@@ -946,28 +922,6 @@
             "firebaseBearer": []
           }
         ],
-        "parameters": [
-          {
-            "name": "limit",
-            "in": "query",
-            "description": "The number of comments to return. Default is 20.",
-            "schema": {
-              "type": "integer",
-              "minimum": 1,
-              "maximum": 50
-            },
-            "example": 20
-          },
-          {
-            "name": "cursor",
-            "in": "query",
-            "description": "Opaque continuation token. Keep limit unchanged.\nMust work across API instances. Invalid/mismatched tokens return 400.\n",
-            "schema": {
-              "type": "string",
-              "minLength": 1
-            }
-          }
-        ],
         "responses": {
           "200": {
             "description": "Comments retrieved.",
@@ -979,11 +933,7 @@
                 "examples": {
                   "empty": {
                     "value": {
-                      "data": [],
-                      "pagination": {
-                        "limit": 20,
-                        "nextCursor": null
-                      }
+                      "data": []
                     }
                   },
                   "page": {
@@ -1001,11 +951,7 @@
                             "emoji": "🍝"
                           }
                         }
-                      ],
-                      "pagination": {
-                        "limit": 20,
-                        "nextCursor": null
-                      }
+                      ]
                     }
                   }
                 }
@@ -1683,8 +1629,7 @@
       "ProfileCommentListResponse": {
         "type": "object",
         "required": [
-          "data",
-          "pagination"
+          "data"
         ],
         "properties": {
           "data": {
@@ -1693,58 +1638,19 @@
             "items": {
               "$ref": "#/components/schemas/ProfileComment"
             }
-          },
-          "pagination": {
-            "type": "object",
-            "required": [
-              "limit",
-              "nextCursor"
-            ],
-            "properties": {
-              "limit": {
-                "type": "integer",
-                "minimum": 1,
-                "maximum": 50
-              },
-              "nextCursor": {
-                "type": "string",
-                "nullable": true,
-                "description": "Opaque token; null means no subsequent page."
-              }
-            }
           }
         }
       },
       "RecipeListResponse": {
         "type": "object",
         "required": [
-          "data",
-          "pagination"
+          "data"
         ],
         "properties": {
           "data": {
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/Recipe"
-            }
-          },
-          "pagination": {
-            "type": "object",
-            "required": [
-              "limit",
-              "nextCursor"
-            ],
-            "properties": {
-              "limit": {
-                "type": "integer",
-                "minimum": 1,
-                "maximum": 50
-              },
-              "nextCursor": {
-                "type": "string",
-                "nullable": true,
-                "description": "Opaque token; null means no subsequent page."
-              }
             }
           }
         }
@@ -1752,8 +1658,7 @@
       "FavouritesResponse": {
         "type": "object",
         "required": [
-          "data",
-          "pagination"
+          "data"
         ],
         "properties": {
           "data": {
@@ -1761,25 +1666,6 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/Recipe"
-            }
-          },
-          "pagination": {
-            "type": "object",
-            "required": [
-              "limit",
-              "nextCursor"
-            ],
-            "properties": {
-              "limit": {
-                "type": "integer",
-                "minimum": 1,
-                "maximum": 50
-              },
-              "nextCursor": {
-                "type": "string",
-                "nullable": true,
-                "description": "Opaque token; null means no subsequent page."
-              }
             }
           }
         }
@@ -1842,7 +1728,7 @@
     },
     "responses": {
       "BadRequest": {
-        "description": "Invalid request data, query parameters or cursor.",
+        "description": "Invalid request data or query parameters.",
         "content": {
           "application/problem+json": {
             "schema": {

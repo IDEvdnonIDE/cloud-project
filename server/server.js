@@ -1,5 +1,6 @@
 import express from "express";
 import recipeRoutes from "./recipeRoutes.js";
+import recipeInternalRoutes from "./recipeInternalRoute.js";
 // Health, whoami and stress routes plus JSON 404/error handlers (Docker/Kubernetes, see healthRoutes.js).
 import healthRoutes, { notFoundHandler, errorHandler } from "./healthRoutes.js";
 

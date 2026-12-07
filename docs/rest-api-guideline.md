@@ -65,7 +65,7 @@ One router file per collection. Do not put Firestore or third-party `fetch` insi
 | `GET` | `/api/v1/recipes` | List / filter public recipes |
 | `POST` | `/api/v1/recipes` | Create a recipe (chef) |
 | `GET` | `/api/v1/recipes/{recipeId}` | Get one recipe |
-| `PATCH` | `/api/v1/recipes/{recipeId}` | Partial update |
+| `PUT` | `/api/v1/recipes/{recipeId}` | Replace editable fields |
 | `DELETE` | `/api/v1/recipes/{recipeId}` | Delete recipe |
 | `GET` | `/api/v1/recipes/{recipeId}/comments` | List comments |
 | `POST` | `/api/v1/recipes/{recipeId}/comments` | Add a comment |
@@ -85,7 +85,7 @@ These draft or ad-hoc paths are **not** REST. Do not implement them:
 
 | Avoid | Use instead |
 | --- | --- |
-| `/recipes/{recipeId}/edit` | `PATCH /recipes/{recipeId}` |
+| `/recipes/{recipeId}/edit` | `PUT /recipes/{recipeId}` |
 | `/recipes/{recipeId}/votes/up` | `PUT /recipes/{recipeId}/votes` with `{ "direction": "up" }` |
 | `/recipes/{recipeId}/votes/down` | `PUT /recipes/{recipeId}/votes` with `{ "direction": "down" }` |
 | `/customer-profile` | `GET` / `PATCH /users/me` |
@@ -137,11 +137,7 @@ Conventions (aligned with the draft OpenAPI files):
 
 ```json
 {
-  "data": [],
-  "pagination": {
-    "limit": 20,
-    "nextCursor": null
-  }
+  "data": []
 }
 ```
 
@@ -173,7 +169,7 @@ Every failure uses one **Problem** body and `Content-Type: application/problem+j
 
 | Status | When | Example `code` |
 | --- | --- | --- |
-| `400` | Invalid body, query, or cursor | `VALIDATION_ERROR` |
+| `400` | Invalid body or query | `VALIDATION_ERROR` |
 | `401` | Missing, invalid, or expired Firebase ID token | `UNAUTHENTICATED` |
 | `403` | Signed in but role / ownership forbids the action | `FORBIDDEN` |
 | `404` | Resource does not exist | `RECIPE_NOT_FOUND` |
@@ -392,7 +388,7 @@ Follow the [worked example](#worked-example-post-apiv1recipesrecipeidcomments) o
 
 1. Choose method + path from the [resource map](#spoonful-resource-map) (or extend it with plural nouns only).
 2. Document required / optional fields, query params, and who may call it.
-3. Pick success status (`200` / `201` + `Location` / `204`) and a success JSON example (`{ data }` or `{ data, pagination }`).
+3. Pick success status (`200` / `201` + `Location` / `204`) and a success JSON example (`{ data }`).
 4. List error statuses and stable `code` values.
 5. Add or update a draft operation in `src/components/api/Recipe.json` or `user.json` when the contract should be recorded (optional for tiny internal-only helpers; required before calling the endpoint from the React app).
 6. Implement `*Routes.js` (thin) + `*Service.js` (logic).
@@ -409,7 +405,7 @@ Follow the [worked example](#worked-example-post-apiv1recipesrecipeidcomments) o
 GET    /api/v1/recipes
 POST   /api/v1/recipes
 GET    /api/v1/recipes/:recipeId
-PATCH  /api/v1/recipes/:recipeId
+PUT    /api/v1/recipes/:recipeId
 DELETE /api/v1/recipes/:recipeId
 GET    /api/v1/recipes/:recipeId/comments
 POST   /api/v1/recipes/:recipeId/comments
@@ -422,4 +418,4 @@ DELETE /api/v1/users/me/favourites/:recipeId
 GET    /api/v1/users/:userId
 ```
 
-JSON camelCase · UTC timestamps · `{ data }` / `{ data, pagination }` · Problem errors · Bearer Firebase token on writes · no verbs in paths.
+JSON camelCase · UTC timestamps · `{ data }` · Problem errors · Bearer Firebase token on writes · no verbs in paths.
