@@ -36,6 +36,15 @@ function recipeNotFound() {
     });
 }
 
+function userNotFound() {
+    return new HttpError({
+        status: 404,
+        title: "Not Found",
+        detail: "User not found.",
+        code: "USER_NOT_FOUND",
+    });
+}
+
 function rethrow(error) {
     if (error instanceof HttpError) throw error;
     throw serverError(error);
@@ -440,9 +449,15 @@ export async function getRecipe(id, user = null) {
         const presented = present(recipe, authors);
 
         if (user?.id) {
-            const voteSnap = await firestore().collection("votes").doc(`${id}_${user.id}`).get();
+            const db = firestore();
+            const [voteSnap, userSnap] = await Promise.all([
+                db.collection("votes").doc(`${id}_${user.id}`).get(),
+                db.collection("users").doc(user.id).get(),
+            ]);
+            const favourites = userSnap.exists ? userSnap.data().favourites : [];
             presented.viewer = {
                 vote: voteSnap.exists ? voteLabel(voteSnap.data().value) : null,
+                favourited: Array.isArray(favourites) && favourites.includes(id),
             };
         } else {
             presented.viewer = null;
@@ -766,6 +781,80 @@ export async function deleteComment(recipeId, commentId, user) {
             batch.update(recipeRef, { commentCount: FieldValue.increment(-1) });
         }
         await batch.commit();
+    } catch (error) {
+        rethrow(error);
+    }
+}
+
+async function requireUserDoc(userId) {
+    const ref = firestore().collection("users").doc(userId);
+    const snap = await ref.get();
+    if (!snap.exists) throw userNotFound();
+    return ref;
+}
+
+/**
+ * Save a recipe on the caller's favourites array. Repeating a save is a no-op.
+ * @param {string} recipeId recipe id
+ * @param {{id:string}} user signed-in caller
+ */
+export async function addFavourite(recipeId, user) {
+    try {
+        const userId = requireUser(user);
+        const recipeSnap = await firestore().collection("recipes").doc(recipeId).get();
+        if (!recipeSnap.exists) throw recipeNotFound();
+        const userRef = await requireUserDoc(userId);
+        await userRef.update({ favourites: FieldValue.arrayUnion(recipeId) });
+    } catch (error) {
+        rethrow(error);
+    }
+}
+
+/**
+ * Remove a recipe from the caller's favourites array. Already absent is a no-op.
+ * @param {string} recipeId recipe id
+ * @param {{id:string}} user signed-in caller
+ */
+export async function removeFavourite(recipeId, user) {
+    try {
+        const userId = requireUser(user);
+        const recipeSnap = await firestore().collection("recipes").doc(recipeId).get();
+        if (!recipeSnap.exists) throw recipeNotFound();
+        const userRef = await requireUserDoc(userId);
+        await userRef.update({ favourites: FieldValue.arrayRemove(recipeId) });
+    } catch (error) {
+        rethrow(error);
+    }
+}
+
+/**
+ * List a user's saved recipes in stored array order. Missing recipe documents are skipped.
+ * @param {string} userId profile whose favourites are listed
+ * @param {{id:string}} user signed-in caller
+ */
+export async function listFavourites(userId, user) {
+    try {
+        requireUser(user);
+        const snap = await firestore().collection("users").doc(userId).get();
+        if (!snap.exists) throw userNotFound();
+
+        const stored = snap.data().favourites;
+        const ids = Array.isArray(stored) ? stored.filter((id) => typeof id === "string" && id) : [];
+        if (!ids.length) return [];
+
+        const db = firestore();
+        const byId = {};
+        for (let i = 0; i < ids.length; i += 30) {
+            const batch = [...new Set(ids.slice(i, i + 30))];
+            const recipes = await db.collection("recipes").where(FieldPath.documentId(), "in", batch).get();
+            recipes.forEach((d) => {
+                byId[d.id] = { id: d.id, ...d.data() };
+            });
+        }
+
+        const ordered = ids.filter((recipeId) => byId[recipeId]).map((recipeId) => byId[recipeId]);
+        const authors = await fetchAuthors(ordered.map((recipe) => recipe.authorId));
+        return ordered.map((recipe) => present(recipe, authors));
     } catch (error) {
         rethrow(error);
     }

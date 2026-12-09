@@ -1,5 +1,5 @@
-// Spoonful client API. Recipe CRUD / votes / comments go through the Express
-// REST API; favourites, users, facets, chefs and admin still use Firestore.
+// Spoonful client API. Recipe CRUD / votes / comments / favourites go through the
+// Express REST API; users, facets, chefs and admin still use Firestore.
 import app, { auth, db } from './firebase';
 import { getApps, initializeApp } from 'firebase/app';
 import { createUserWithEmailAndPassword, getAuth, signOut } from 'firebase/auth';
@@ -341,12 +341,18 @@ export async function toggleFavourite(userId, recipeId) {
   const snap = await getDoc(userRef);
   if (!snap.exists()) throw new Error('Please log in to save recipes.');
   const favs = snap.data().favourites || [];
+  const method = favs.includes(recipeId) ? 'DELETE' : 'PUT';
 
-  const updated = favs.includes(recipeId)
-    ? favs.filter((id) => id !== recipeId)
-    : [recipeId, ...favs];
+  const token = await idToken(true);
+  const response = await fetch(`/api/v1/users/me/favourites/${encodeURIComponent(recipeId)}`, {
+    method,
+    headers: { Authorization: `Bearer ${token}` },
+  });
 
-  await setDoc(userRef, { favourites: updated }, { merge: true });
+  if (!response.ok) {
+    const payload = await response.json().catch(() => ({}));
+    throw new Error(payload.detail || payload.error || `Request failed (${response.status})`);
+  }
 
   const refreshed = await getDoc(userRef);
   return { id: userId, ...refreshed.data() };
