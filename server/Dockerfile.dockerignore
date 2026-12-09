@@ -1,0 +1,19 @@
+# Used instead of the root .dockerignore when building server/Dockerfile
+# (BuildKit picks up <Dockerfile>.dockerignore automatically).
+# The build context is the repo root, but the API only needs server/ and src/services, src/utils.
+**/node_modules
+**/.env
+**/.env.*
+**/*.env
+.git
+dist
+dist-ssr
+k8s
+deploy
+nginx
+public
+src/pages
+src/components
+src/assets
+src/styles
+*.md

@@ -42,7 +42,9 @@ services:
   # Express API (server/Dockerfile). No published port and no container_name,
   # so it can be scaled: docker compose up --scale api=3
   api:
-    build: ./server
+    build:
+      context: .
+      dockerfile: server/Dockerfile
     image: spoonful-api:local
     environment:
       PORT: "3000"

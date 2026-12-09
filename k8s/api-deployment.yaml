@@ -59,6 +59,25 @@ spec:
                 secretKeyRef:
                   name: spoonful-secrets
                   key: RECIPEAPI_KEY
+            # Firebase settings for the internal CRUD API (server/auth.js, server/adminDb.js).
+            # Same variables docker-compose.yml passes. optional: true keeps the pod (and the
+            # /health, /whoami, /stress demo routes) running even if a key is missing.
+            - name: FIREBASE_SERVICE_ACCOUNT_JSON
+              valueFrom: { secretKeyRef: { name: spoonful-secrets, key: FIREBASE_SERVICE_ACCOUNT_JSON, optional: true } }
+            - name: VITE_FIREBASE_PROJECT_ID
+              valueFrom: { configMapKeyRef: { name: spoonful-config, key: VITE_FIREBASE_PROJECT_ID, optional: true } }
+            - name: VITE_FIREBASE_API_KEY
+              valueFrom: { configMapKeyRef: { name: spoonful-config, key: VITE_FIREBASE_API_KEY, optional: true } }
+            - name: VITE_FIREBASE_AUTH_DOMAIN
+              valueFrom: { configMapKeyRef: { name: spoonful-config, key: VITE_FIREBASE_AUTH_DOMAIN, optional: true } }
+            - name: VITE_FIREBASE_STORAGE_BUCKET
+              valueFrom: { configMapKeyRef: { name: spoonful-config, key: VITE_FIREBASE_STORAGE_BUCKET, optional: true } }
+            - name: VITE_FIREBASE_MESSAGING_SENDER_ID
+              valueFrom: { configMapKeyRef: { name: spoonful-config, key: VITE_FIREBASE_MESSAGING_SENDER_ID, optional: true } }
+            - name: VITE_FIREBASE_APP_ID
+              valueFrom: { configMapKeyRef: { name: spoonful-config, key: VITE_FIREBASE_APP_ID, optional: true } }
+            - name: FIREBASE_PROJECT_ID
+              valueFrom: { configMapKeyRef: { name: spoonful-config, key: VITE_FIREBASE_PROJECT_ID, optional: true } }
           # Requests: what the scheduler reserves, and the baseline the HPA's 50% target is measured against.
           # Limits: the most the container may use (CPU is throttled, memory over the limit gets OOM-killed).
           resources:

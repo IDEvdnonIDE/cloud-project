@@ -33,3 +33,6 @@ k8s/secret.yaml
 *.key
 *.crt
 *.pem
+
+# Firebase service-account key (used for the k8s Secret)
+service-account*.json

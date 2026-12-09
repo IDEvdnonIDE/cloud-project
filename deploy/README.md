@@ -47,7 +47,7 @@ GKE nodes are `linux/amd64`. On an Apple Silicon Mac you **must** pass `--platfo
 otherwise the pods crash with `exec format error`.
 
 ```bash
-docker buildx build --platform linux/amd64 -t $REGISTRY/api:$TAG --push ./server
+docker buildx build --platform linux/amd64 -t $REGISTRY/api:$TAG --push -f server/Dockerfile .
 ```
 
 ```bash
@@ -82,10 +82,24 @@ gcloud container clusters get-credentials $CLUSTER --region=$REGION
 kubectl get nodes
 ```
 
-## 5. Create the Secret (RECIPEAPI_KEY)
+## 5. Create the Secret and ConfigMap
 
 ```bash
-kubectl create secret generic spoonful-secrets --from-literal=RECIPEAPI_KEY="$RECIPEAPI_KEY"
+kubectl create secret generic spoonful-secrets \
+  --from-literal=RECIPEAPI_KEY="$RECIPEAPI_KEY" \
+  --from-file=FIREBASE_SERVICE_ACCOUNT_JSON=service-account.json   # the Firebase key file, never commit it
+```
+
+The internal recipe API also needs the (public) Firebase web config, same values as the frontend build:
+
+```bash
+kubectl create configmap spoonful-config \
+  --from-literal=VITE_FIREBASE_PROJECT_ID="$VITE_FIREBASE_PROJECT_ID" \
+  --from-literal=VITE_FIREBASE_API_KEY="$VITE_FIREBASE_API_KEY" \
+  --from-literal=VITE_FIREBASE_AUTH_DOMAIN="$VITE_FIREBASE_AUTH_DOMAIN" \
+  --from-literal=VITE_FIREBASE_STORAGE_BUCKET="$VITE_FIREBASE_STORAGE_BUCKET" \
+  --from-literal=VITE_FIREBASE_MESSAGING_SENDER_ID="$VITE_FIREBASE_MESSAGING_SENDER_ID" \
+  --from-literal=VITE_FIREBASE_APP_ID="$VITE_FIREBASE_APP_ID"
 ```
 
 (Alternative: copy `k8s/secret.example.yaml` to `k8s/secret.yaml`, which is gitignored, fill it in, then `kubectl apply -f k8s/secret.yaml`.)
