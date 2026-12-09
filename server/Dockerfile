@@ -1,6 +1,7 @@
 # Spoonful API image (Express server in server/).
 #
-# Build:  docker build -t spoonful-api ./server
+# Build (from the REPO ROOT, because the API also uses src/services and src/utils):
+#         docker build -f server/Dockerfile -t spoonful-api .
 # Run:    docker run -p 3000:3000 -e RECIPEAPI_KEY=... spoonful-api
 #
 # RECIPEAPI_KEY is deliberately NOT an ARG/ENV here: it is supplied at runtime
@@ -18,14 +19,19 @@ ENV NODE_ENV=production \
 # With tini as PID 1, node gets the default SIGTERM behaviour and exits immediately.
 RUN apk add --no-cache tini
 
-WORKDIR /app
+# Same folder layout as the repo (/app/server + /app/src), because server/*.js
+# imports ../src/services/*.js and those import ../../server/*.js back.
+WORKDIR /app/server
 
 # Install dependencies first, so this layer is cached until package*.json changes.
-COPY package.json package-lock.json ./
+COPY server/package.json server/package-lock.json ./
 RUN npm ci --omit=dev && npm cache clean --force
 
-# Copy the application source (.dockerignore keeps node_modules and .env out).
-COPY --chown=node:node . .
+# Copy the API source plus the shared service/util modules it imports.
+# (server/Dockerfile.dockerignore keeps node_modules and .env out.)
+COPY --chown=node:node server/ ./
+COPY --chown=node:node src/services/ /app/src/services/
+COPY --chown=node:node src/utils/ /app/src/utils/
 
 # Run as the unprivileged "node" user that ships with the official image.
 USER node
