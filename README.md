@@ -5,7 +5,7 @@ A community recipe book. Anyone can search and browse recipes. Signed-in users c
 ## Stack
 
 - **Frontend:** React, React Router, React Bootstrap, Vite
-- **Backend:** Firebase (Authentication + Cloud Firestore)
+- **Backend:** Express 5 REST API (`server/`) for recipes, comments, votes and favourites, plus a recipeapi.io proxy. Firebase (Authentication + Cloud Firestore) for auth and data. Profiles and admin features still use the Firebase client SDK directly.
 - **Auth providers:** Email/Password, Google Sign-In
 
 ## Running it
@@ -42,7 +42,11 @@ New accounts can also be created via the sign-up page or Google Sign-In.
 - `src/components/` — shared UI pieces.
 - `src/context/AuthContext.jsx` — Firebase Auth state management (login, register, Google sign-in, profile sync).
 - `src/services/firebase.js` — Firebase SDK configuration.
-- `src/services/api.js` — Firestore API layer. Every function is async and returns plain data.
+- `src/services/api.js` — Client data layer. Recipe CRUD, votes, comments and favourites call the REST API. Users, facets, chefs and admin use Firestore. Every function is async and returns plain data.
+- `src/services/externalApi.js` — Client for the `/api/v1/recipes-external` proxy.
+- `src/services/recipeInternalService.js` — Server-side recipe logic: validation, role checks and Firestore access through the Admin SDK.
+- `src/services/recipeService.js` — Server-side recipeapi.io client.
+- `server/` — Express API: `server.js` (entry), `healthRoutes.js` (ops routes and error handlers), `recipeInternalRoute.js`, `recipeRoutes.js`, `auth.js` (Firebase token checks), `httpError.js` (problem responses), `adminDb.js` (Admin SDK).
 - `src/styles/custom.scss` — Bootstrap variable overrides that set the theme.
 - `firestore.rules` — Firestore Security Rules (role-based access control).
 
@@ -87,6 +91,7 @@ flowchart LR
     SVC --> A1 & A2 & A3
     HPA[HorizontalPodAutoscaler<br/>2-6 pods @ 50% CPU] -. scales .-> A1
     A1 & A2 & A3 -->|Bearer RECIPEAPI_KEY| EXT[recipeapi.io]
+    A1 & A2 & A3 -->|Admin SDK| FB
     U -->|Firebase SDK| FB[(Firebase Auth<br/>+ Firestore)]
 ```
 
@@ -96,7 +101,7 @@ Plain-text version:
 Browser ──► LB (frontend Svc) ──► frontend pods (nginx: React app, /api/ proxy) ──┐
    │                                                                              ▼
    ├────► LB (api Svc) ─────────────────────────────────────────────► api pods ×2..6 ──► recipeapi.io
-   │                                                     ▲ HPA adds/removes pods on CPU
+   │                                                     ▲ HPA adds/removes pods on CPU   └──► Firestore (Admin SDK)
    └────► Firebase Auth / Firestore (managed by Google, not containerised)
 ```
 
@@ -157,20 +162,93 @@ Browser ──► LB (frontend Svc) ──► frontend pods (nginx: React app, /
    for i in $(seq 1 9); do curl -s http://localhost/api/v1/whoami; echo; done
    ```
 
-Without Docker, the API alone runs with `cd server && npm ci && RECIPEAPI_KEY=... npm start` (port 3000).
+Without Docker, the API alone runs with `cd server && npm ci && RECIPEAPI_KEY=... npm start` (port 3000). The recipe API also needs Firebase Admin credentials (`FIREBASE_SERVICE_ACCOUNT_JSON` or `GOOGLE_APPLICATION_CREDENTIALS`, see `server/auth.js`). During `npm run dev`, Vite proxies `/api` to `http://localhost:3000`.
 
-### API endpoints (server/)
+### API (server/)
 
-Health, whoami, stress and the JSON error handlers live in `server/healthRoutes.js`.
-Every response carries an `X-Served-By: <hostname>` header.
+Express 5 with ES modules. [`server/server.js`](server/server.js) loads `.env` (repo root first, then `server/.env`), enables JSON body parsing and mounts, in this order:
+
+1. [`server/healthRoutes.js`](server/healthRoutes.js): adds the `X-Served-By` header to every response and serves `/health`, `/api/v1/whoami` and `/api/v1/stress`.
+2. [`server/recipeRoutes.js`](server/recipeRoutes.js) at `/api/v1/recipes-external`: proxies [recipeapi.io](https://recipeapi.io) through [`src/services/recipeService.js`](src/services/recipeService.js) using `RECIPEAPI_KEY`.
+3. [`server/recipeInternalRoute.js`](server/recipeInternalRoute.js) at `/api/v1`: Spoonful recipes, comments, votes and favourites. The work happens in [`src/services/recipeInternalService.js`](src/services/recipeInternalService.js), which validates input, checks roles and reads and writes Firestore through the Admin SDK ([`server/adminDb.js`](server/adminDb.js)).
+4. `notFoundHandler` and then `errorHandler` (see [Error handling](#error-handling)).
+
+Routers handle HTTP only: they read the request, call a service, and set the status and body. Every handler wraps its work in `try` and calls `next(error)` on failure.
+
+**Auth** ([`server/auth.js`](server/auth.js)): clients send `Authorization: Bearer <Firebase ID token>`. `requireAuth` rejects requests without a valid token. `optionalAuth` accepts anonymous requests. Both set `req.user = { id, role }`, with the role read from the `users` collection (default `user`).
+
+#### Ops and demo routes
 
 | Method | Path | Response |
 | --- | --- | --- |
 | GET | `/health` | `200 {"status":"ok"}` (used by probes) |
 | GET | `/api/v1/whoami` | `200 {"hostname":"<pod name>"}` |
-| GET | `/api/v1/recipes` | David's recipe route (currently a placeholder, `"hola from backend"`; will call recipeapi.io) |
 | GET | `/api/v1/stress?ms=N` | **Demo only**: CPU busy-loop for N ms (default 200, max 2000). `400` for a bad `ms`, `404` unless `ENABLE_STRESS_ENDPOINT=true` |
-| any | unknown path | `404 {"error":"Not found"}` (JSON). Malformed JSON body gives `400`, unexpected errors `500` |
+
+#### Recipe API (`/api/v1`)
+
+Successful responses use `{ "data": ... }`. Creates return `201` with a `Location` header. Deletes and favourite changes return `204` with no body.
+
+| Method | Path | Who can call it |
+| --- | --- | --- |
+| GET | `/api/v1/recipes` | Anyone. Query: `q`, `ingredients`, `matchAll`, `maxTime`, `difficulty`, `cuisine`, `mealType`, `diets`, `authorId`, `sort` (`top` / `new` / `quick`). Unknown keys give `400`. |
+| POST | `/api/v1/recipes` | Chef (`creator`) or admin |
+| GET | `/api/v1/recipes/:recipeId` | Anyone. With a valid token, the response includes `viewer.vote` and `viewer.favourited`. |
+| PUT | `/api/v1/recipes/:recipeId` | Recipe owner or admin |
+| DELETE | `/api/v1/recipes/:recipeId` | Recipe owner or admin |
+| GET | `/api/v1/recipes/:recipeId/comments` | Anyone |
+| POST | `/api/v1/recipes/:recipeId/comments` | Signed in |
+| DELETE | `/api/v1/recipes/:recipeId/comments/:commentId` | Comment author, recipe owner or admin |
+| PUT | `/api/v1/recipes/:recipeId/votes` | Signed in. Body `{ "direction": "up" \| "down" }` |
+| DELETE | `/api/v1/recipes/:recipeId/votes` | Signed in |
+| PUT | `/api/v1/users/me/favourites/:recipeId` | Signed in |
+| DELETE | `/api/v1/users/me/favourites/:recipeId` | Signed in |
+| GET | `/api/v1/users/:userId/favourites` | Signed in |
+
+#### External recipes (`/api/v1/recipes-external`)
+
+These routes return recipeapi.io JSON as-is, without the `{ data }` wrapper. Upstream failures become `502 UPSTREAM_ERROR`.
+
+| Method | Path | Response |
+| --- | --- | --- |
+| GET | `/api/v1/recipes-external` | Search results, with the query string passed through |
+| GET | `/api/v1/recipes-external/:id` | One external recipe |
+
+#### Error handling
+
+Both handlers live in [`server/healthRoutes.js`](server/healthRoutes.js) and are mounted after every router.
+
+`errorHandler` receives everything passed to `next(error)`:
+
+- **`HttpError`** (from [`server/httpError.js`](server/httpError.js)): sent through `sendProblem` as `Content-Type: application/problem+json`. A `401` also sets `WWW-Authenticate: Bearer`.
+- **Malformed JSON body** (`entity.parse.failed`): `400 {"error":"Invalid JSON body"}`.
+- **Anything else**: logged on the server, then `{"error":"Internal server error"}` with `err.status` or `500`. Internal details never reach the client.
+
+`notFoundHandler` answers unmatched paths with `404 {"error":"Not found","path":"<url>"}`. A missing recipe, comment or user inside the recipe API is an `HttpError` and uses the problem format.
+
+Problem body:
+
+```json
+{
+  "type": "about:blank",
+  "title": "Bad Request",
+  "status": 400,
+  "detail": "One or more request fields are invalid.",
+  "code": "VALIDATION_ERROR",
+  "errors": [{ "pointer": "/title", "message": "Must be at least 3 characters after trim." }]
+}
+```
+
+`errors` appears only on validation failures and lists every invalid field. Clients should branch on `code`.
+
+| Status | `code` | Raised by |
+| --- | --- | --- |
+| 400 | `VALIDATION_ERROR` | `validationError(errors)`: bad query, body, unknown or server-owned fields, `null` values |
+| 401 | `UNAUTHORIZED` | `unauthorizedError()`: missing or invalid token. `requireAuth` and `optionalAuth` send this directly. |
+| 403 | `FORBIDDEN` | `forbiddenError()`: wrong role or not the owner |
+| 404 | `NOT_FOUND`, `RECIPE_NOT_FOUND`, `COMMENT_NOT_FOUND`, `USER_NOT_FOUND` | `notFoundError()` and the recipe service |
+| 500 | `INTERNAL_ERROR` | Unexpected failures inside the recipe service (logged, generic `detail`) |
+| 502 | `UPSTREAM_ERROR` | `upstreamError(error)`: recipeapi.io failed or was unreachable |
 
 ### Run on GKE
 
