@@ -1,3 +1,4 @@
+// Function to call NodeJS endpoint to fetch recipes by filters
 export async function getExternalRecipes(filters) {
     const params = new URLSearchParams();
 
@@ -23,13 +24,19 @@ export async function getExternalRecipes(filters) {
     }
 }
 
+// Function to call NodeJS endpoint to fetch recipe by ID
 export async function getExternalRecipe(id) {
-    const externalId = id.replace("external-", "")
-    const response = await fetch(`/api/v1/recipes-external/${externalId}`);
+    try {
+        const externalId = id.replace("external-", "")
+        const response = await fetch(`/api/v1/recipes-external/${externalId}`);
 
-    if (!response.ok) {
-        throw new Error("Unable to load external recipe");
+        if (!response.ok) {
+            throw new Error("Unable to load external recipe");
+        }
+
+        return await response.json()
+    } catch (error) {
+        console.log(error);
     }
 
-    return await response.json()
 }

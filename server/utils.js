@@ -10,6 +10,7 @@ const formatTag = (tag) =>
         .map(capitalize)
         .join(" ");
 
+// Maps recipe from 3rd party provider to the same format as recipe in Firebase
 export function normaliseExternalRecipe(recipe) {
     const prepTime = recipe.prep_time ?? 0;
     const cookTime = recipe.cook_time ?? 0;
