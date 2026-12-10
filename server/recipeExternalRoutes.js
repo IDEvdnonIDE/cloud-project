@@ -1,5 +1,5 @@
 import express from 'express';
-import { getExRecipeById, getExRecipes } from "../src/services/recipeService.js";
+import { getExRecipeById, getExRecipes } from "./recipeService.js";
 
 const router = express.Router();
 

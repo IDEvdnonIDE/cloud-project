@@ -38,11 +38,10 @@ export default function Recipes() {
   const [showFilters, setShowFilters] = useState(false);
 
   const { data: facets } = useApi(() => api.getFacets(), []);
-  // const { data, loading, error } = useApi(() => api.getRecipes(filters), [filters]);
-const { data, loading , error } = useApi( // See where to call ex recipes, since api.js applies filter
-    () => searchRecipes(filters), // See if recipes is only used on results upon normal search
-    [filters]
-)
+  const { data, loading , error } = useApi(
+      () => searchRecipes(filters),
+      [filters]
+  )
 
   const update = (changes) => {
     const next = new URLSearchParams(params);
@@ -74,79 +73,79 @@ const { data, loading , error } = useApi( // See where to call ex recipes, since
   const heading = filters.q ? `Results for “${filters.q}”` : filters.ingredients.length ? 'Recipes with your ingredients' : 'All recipes';
 
   return (
-    <Container>
-      <Row className="g-4">
-        <Col lg={3}>
-          <Offcanvas show={showFilters} onHide={() => setShowFilters(false)} responsive="lg" placement="start">
-            <Offcanvas.Header closeButton>
-              <Offcanvas.Title>Filters</Offcanvas.Title>
-            </Offcanvas.Header>
-            <Offcanvas.Body className="d-block">
-              <div className="bg-white rounded-3 border p-3 p-lg-4 w-100">
-                <SearchFilters filters={filters} facets={facets} onChange={update} onReset={reset} />
+      <Container>
+        <Row className="g-4">
+          <Col lg={3}>
+            <Offcanvas show={showFilters} onHide={() => setShowFilters(false)} responsive="lg" placement="start">
+              <Offcanvas.Header closeButton>
+                <Offcanvas.Title>Filters</Offcanvas.Title>
+              </Offcanvas.Header>
+              <Offcanvas.Body className="d-block">
+                <div className="bg-white rounded-3 border p-3 p-lg-4 w-100">
+                  <SearchFilters filters={filters} facets={facets} onChange={update} onReset={reset} />
+                </div>
+              </Offcanvas.Body>
+            </Offcanvas>
+          </Col>
+
+          <Col lg={9}>
+            <div className="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-4">
+              <div>
+                <h1 className="h3 mb-0">{heading}</h1>
+                <small className="text-body-secondary">
+                  {loading ? 'Searching…' : `${results.length} recipe${results.length === 1 ? '' : 's'} found`}
+                </small>
               </div>
-            </Offcanvas.Body>
-          </Offcanvas>
-        </Col>
-
-        <Col lg={9}>
-          <div className="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-4">
-            <div>
-              <h1 className="h3 mb-0">{heading}</h1>
-              <small className="text-body-secondary">
-                {loading ? 'Searching…' : `${results.length} recipe${results.length === 1 ? '' : 's'} found`}
-              </small>
-            </div>
-            <div className="d-flex gap-2">
-              <Button variant="outline-secondary" className="d-lg-none" onClick={() => setShowFilters(true)}>
-                Filters{' '}
-                {active > 0 && (
-                  <Badge bg="primary" pill>
-                    {active}
-                  </Badge>
-                )}
-              </Button>
-              <Form.Select aria-label="Sort recipes" className="w-auto" value={filters.sort} onChange={(e) => update({ sort: e.target.value })}>
-                {SORT_OPTIONS.map((o) => (
-                  <option key={o.value} value={o.value}>
-                    {o.label}
-                  </option>
-                ))}
-                {filters.ingredients.length > 0 && <option value="match">Best ingredient match</option>}
-              </Form.Select>
-            </div>
-          </div>
-
-          {error && <Alert variant="danger">Something went wrong: {error.message}</Alert>}
-
-          {!loading && results.length === 0 ? (
-            <EmptyState
-              icon="🔍"
-              title="No recipes match"
-              text="Try removing a filter or searching for something broader."
-              action={
-                <Button variant="outline-primary" onClick={reset}>
-                  Clear all filters
+              <div className="d-flex gap-2">
+                <Button variant="outline-secondary" className="d-lg-none" onClick={() => setShowFilters(true)}>
+                  Filters{' '}
+                  {active > 0 && (
+                      <Badge bg="primary" pill>
+                        {active}
+                      </Badge>
+                  )}
                 </Button>
-              }
-            />
-          ) : (
-            <RecipeGrid recipes={pageItems} loading={loading} skeletons={6} lg={3} />
-          )}
+                <Form.Select aria-label="Sort recipes" className="w-auto" value={filters.sort} onChange={(e) => update({ sort: e.target.value })}>
+                  {SORT_OPTIONS.map((o) => (
+                      <option key={o.value} value={o.value}>
+                        {o.label}
+                      </option>
+                  ))}
+                  {filters.ingredients.length > 0 && <option value="match">Best ingredient match</option>}
+                </Form.Select>
+              </div>
+            </div>
 
-          {!loading && totalPages > 1 && (
-            <Pagination className="justify-content-center mt-5">
-              <Pagination.Prev disabled={page === 1} onClick={() => goToPage(page - 1)} />
-              {Array.from({ length: totalPages }, (_, n) => n + 1).map((n) => (
-                <Pagination.Item key={n} active={n === page} onClick={() => goToPage(n)}>
-                  {n}
-                </Pagination.Item>
-              ))}
-              <Pagination.Next disabled={page === totalPages} onClick={() => goToPage(page + 1)} />
-            </Pagination>
-          )}
-        </Col>
-      </Row>
-    </Container>
+            {error && <Alert variant="danger">Something went wrong: {error.message}</Alert>}
+
+            {!loading && results.length === 0 ? (
+                <EmptyState
+                    icon="🔍"
+                    title="No recipes match"
+                    text="Try removing a filter or searching for something broader."
+                    action={
+                      <Button variant="outline-primary" onClick={reset}>
+                        Clear all filters
+                      </Button>
+                    }
+                />
+            ) : (
+                <RecipeGrid recipes={pageItems} loading={loading} skeletons={6} lg={3} />
+            )}
+
+            {!loading && totalPages > 1 && (
+                <Pagination className="justify-content-center mt-5">
+                  <Pagination.Prev disabled={page === 1} onClick={() => goToPage(page - 1)} />
+                  {Array.from({ length: totalPages }, (_, n) => n + 1).map((n) => (
+                      <Pagination.Item key={n} active={n === page} onClick={() => goToPage(n)}>
+                        {n}
+                      </Pagination.Item>
+                  ))}
+                  <Pagination.Next disabled={page === totalPages} onClick={() => goToPage(page + 1)} />
+                </Pagination>
+            )}
+          </Col>
+        </Row>
+      </Container>
   );
 }
