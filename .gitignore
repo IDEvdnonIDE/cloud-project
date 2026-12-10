@@ -36,3 +36,4 @@ k8s/secret.yaml
 
 # Firebase service-account key (used for the k8s Secret)
 service-account*.json
+RECIPE-API-SCRIPT.md
