@@ -38,11 +38,10 @@ export default function Recipes() {
   const [showFilters, setShowFilters] = useState(false);
 
   const { data: facets } = useApi(() => api.getFacets(), []);
-  // const { data, loading, error } = useApi(() => api.getRecipes(filters), [filters]);
-const { data, loading , error } = useApi( // See where to call ex recipes, since api.js applies filter
-    () => searchRecipes(filters), // See if recipes is only used on results upon normal search
-    [filters]
-)
+  const { data, loading , error } = useApi(
+      () => searchRecipes(filters),
+      [filters]
+  )
 
   const update = (changes) => {
     const next = new URLSearchParams(params);

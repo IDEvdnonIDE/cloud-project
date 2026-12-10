@@ -2,7 +2,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import dotenv from "dotenv";
 import express from "express";
-import recipeRoutes from "./recipeRoutes.js";
+import recipeRoutes from "./recipeExternalRoutes.js";
 import recipeInternalRoutes from "./recipeInternalRoute.js";
 // Health, whoami and stress routes plus JSON 404/error handlers (Docker/Kubernetes, see healthRoutes.js).
 import healthRoutes, { notFoundHandler, errorHandler } from "./healthRoutes.js";

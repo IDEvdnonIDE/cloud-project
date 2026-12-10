@@ -1,3 +1,5 @@
+import { normaliseExternalRecipe } from "./utils.js";
+
 let URL = "https://recipeapi.io/api/v1/recipes"
 
 export async function getExRecipes(query) {
@@ -17,9 +19,15 @@ export async function getExRecipes(query) {
             throw new Error(`Recipe API request failed with status ${response.status}`);
         }
 
-        return await response.json();
+        const result = await response.json();
+
+        return {
+            data: result.data.map(normaliseExternalRecipe),
+            links: result.links,
+            meta: result.meta,
+        }
     } catch (error) {
-        console.log(error.message);
+        console.error("External recipe search failed:", error.message);
 
         return {
             data: [],
@@ -40,13 +48,19 @@ export async function getExRecipeById(id) {
             }
         );
 
-        return await response.json();
-    } catch (error) {
-        console.log(error.message)
-
-        return {
-
+        if (!response.ok) {
+            throw new Error(
+                `Recipe API request failed with status ${response.status}`
+            );
         }
+
+        const result = await response.json();
+
+        return await normaliseExternalRecipe(result.data);
+    } catch (error) {
+        console.error("External recipe fetch failed:", error.message);
+
+        return null;
     }
 
 }

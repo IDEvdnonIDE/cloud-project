@@ -1,9 +1,8 @@
 import express from 'express';
-import { getExRecipeById, getExRecipes } from "../src/services/recipeService.js";
+import { getExRecipeById, getExRecipes } from "./recipeService.js";
 
 const router = express.Router();
 
-//todo: 2 calls are made when running search, see if 2 tokens are used, if so deal with it
 router.get("/", async (req, res, next) => {
     try {
         const recipes = await getExRecipes(req.query)

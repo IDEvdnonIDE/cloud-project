@@ -5,7 +5,7 @@ Rules for every new HTTP endpoint under `server/`. Follow these before copying p
 ## Project context
 
 - **Live server:** Express 5, ES modules. Entry point is [`server/server.js`](../server/server.js). It mounts routers under `/api/v1/...`.
-- **Current proxy:** [`server/recipeRoutes.js`](../server/recipeRoutes.js) + [`server/recipeService.js`](../server/recipeService.js) forward to `recipeapi.io`. Vite proxies `/api` to `http://localhost:3000` ([`vite.config.js`](../vite.config.js)). The React client calls that from [`src/services/externalApi.js`](../src/services/externalApi.js).
+- **Current proxy:** [`../server/recipeExternalRoutes.js`](../server/recipeExternalRoutes.js) + [`server/recipeService.js`](../server/recipeService.js) forward to `recipeapi.io`. Vite proxies `/api` to `http://localhost:3000` ([`vite.config.js`](../vite.config.js)). The React client calls that from [`src/services/externalApi.js`](../src/services/externalApi.js).
 - **App data today:** Most reads and writes still go to Firestore from the browser ([`src/services/api.js`](../src/services/api.js)). New Node handlers should move those operations behind this REST API.
 - **Draft contracts:** [`src/components/api/Recipe.json`](../src/components/api/Recipe.json) and [`src/components/api/user.json`](../src/components/api/user.json) describe intended shapes. Prefer this guide when a draft path conflicts with REST (see [Paths to avoid](#paths-to-avoid)).
 
@@ -25,7 +25,7 @@ Keep `server.js` thin: create the app, enable JSON parsing, mount routers, liste
 
 ```js
 import express from "express";
-import recipeRoutes from "./recipeRoutes.js";
+import recipeRoutes from "./recipeExternalRoutes.js";
 import userRoutes from "./userRoutes.js";
 
 const app = express();
@@ -226,7 +226,7 @@ Roles match the product README / Firestore rules:
 
 ## Worked example: `POST /api/v1/recipes/:recipeId/comments`
 
-End-to-end pattern for adding one write endpoint. The snippets below are the **target** shape for new work. They are illustrative — this guide does not ship these files. Do not copy the live proxy error handling in [`server/recipeRoutes.js`](../server/recipeRoutes.js) (see [Do not copy from the live proxy](#do-not-copy-from-the-live-proxy)).
+End-to-end pattern for adding one write endpoint. The snippets below are the **target** shape for new work. They are illustrative — this guide does not ship these files. Do not copy the live proxy error handling in [`../server/recipeExternalRoutes.js`](../server/recipeExternalRoutes.js) (see [Do not copy from the live proxy](#do-not-copy-from-the-live-proxy)).
 
 ### 1. Contract first
 
@@ -339,7 +339,7 @@ export async function createComment(recipeId, input, user) {
 Mount under the existing recipes router. No Firestore or upstream `fetch` in this file.
 
 ```js
-// In server/recipeRoutes.js (illustrative addition)
+// In server/recipeExternalRoutes.js (illustrative addition)
 import { createComment } from "./commentService.js";
 // requireAuth: verifies Bearer token and sets req.user — implement once, reuse.
 
